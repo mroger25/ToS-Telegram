@@ -98,6 +98,7 @@ const PAPEIS_DETALHES = {
   },
   Vigilante: {
     alignment: "Town Killing",
+    attack: "Basic",
     priority: 5,
     goal: "Lynch every criminal and evildoer.",
     temAcaoNoturna: true,
@@ -105,6 +106,7 @@ const PAPEIS_DETALHES = {
   },
   Veteran: {
     alignment: "Town Killing",
+    attack: "Powerful", // usado quando está em alerta
     unique: true,
     priority: 1, // Prioridade alta para ficar em alerta
     goal: "Lynch every criminal and evildoer.",
@@ -119,6 +121,7 @@ const PAPEIS_DETALHES = {
   // --- MAFIA ---
   Godfather: {
     alignment: "Mafia Killing",
+    attack: "Basic",
     defense: "Basic",
     priority: 5,
     immunities: ["Detection Immunity"], // Aparece inocente para o Sheriff
@@ -127,6 +130,7 @@ const PAPEIS_DETALHES = {
   },
   Mafioso: {
     alignment: "Mafia Killing",
+    attack: "Basic",
     priority: 5,
     goal: "Kill anyone that will not submit to the Mafia.",
     temAcaoNoturna: true,
@@ -140,6 +144,7 @@ const PAPEIS_DETALHES = {
   // --- NEUTRAL ---
   "Serial Killer": {
     alignment: "Neutral Killing",
+    attack: "Basic",
     defense: "Basic",
     priority: 5,
     immunities: ["Role block Immunity"],
@@ -148,6 +153,7 @@ const PAPEIS_DETALHES = {
   },
   Executioner: {
     alignment: "Neutral Evil",
+    defense: "Basic",
     immunities: ["Detection Immunity"],
     goal: "Get your target lynched at any cost.",
   },

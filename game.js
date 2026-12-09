@@ -356,6 +356,77 @@ class Game {
     let bloqueios = new Set();
     let frames = new Set();
     let visitasNoturnas = new Map();
+    const NIVEIS = {
+      None: 0,
+      Basic: 1,
+      Powerful: 2,
+      Unstoppable: 3,
+    };
+
+    const resolverAtaque = (atacante, alvo, nivelAtaqueNome) => {
+      const nivelAtaque = NIVEIS[nivelAtaqueNome] || 0;
+
+      // 1. Verifica se o alvo está preso (ataques externos não atingem quem está na prisão)
+      const isAlvoPreso =
+        this.prisioneiro && this.prisioneiro.jogador.id === alvo.jogador.id;
+      if (isAlvoPreso && nivelAtaque < NIVEIS.Unstoppable) {
+        if (atacante) {
+          resultadosPrivados.push({
+            jogadorId: atacante.jogador.id,
+            mensagem: "Seu alvo estava na prisão e não pôde ser atacado.",
+          });
+        }
+        resultadosPrivados.push({
+          jogadorId: alvo.jogador.id,
+          mensagem: "Alguém tentou te atacar enquanto você estava na prisão.",
+        });
+        return false;
+      }
+
+      // 2. Calcula a defesa efetiva do alvo
+      const defesaBase = NIVEIS[alvo.papel.defense] || 0;
+      const temCura =
+        curas.has(alvo.jogador.id) && curas.get(alvo.jogador.id) !== "alert";
+      const estaEmAlerta = this.veteransOnAlert.has(alvo.jogador.id);
+
+      let defesaEfetiva = defesaBase;
+      if (estaEmAlerta) defesaEfetiva = Math.max(defesaEfetiva, NIVEIS.Basic);
+      if (temCura) defesaEfetiva = Math.max(defesaEfetiva, NIVEIS.Powerful);
+
+      // 3. Compara ataque vs defesa
+      if (nivelAtaque > defesaEfetiva) {
+        mortes.push(alvo.jogador.nomeFicticio);
+        return true;
+      }
+
+      // 4. Alvo sobreviveu: envia os avisos adequados
+      if (temCura && nivelAtaque > defesaBase) {
+        const doctorId = curas.get(alvo.jogador.id);
+        resultadosPrivados.push({
+          jogadorId: doctorId,
+          mensagem:
+            "Seu alvo foi atacado, mas você chegou a tempo de salvá-lo!",
+        });
+        resultadosPrivados.push({
+          jogadorId: alvo.jogador.id,
+          mensagem: "Você foi atacado na noite passada, mas alguém te curou!",
+        });
+      } else {
+        if (atacante) {
+          resultadosPrivados.push({
+            jogadorId: atacante.jogador.id,
+            mensagem: "A defesa do seu alvo era muito alta para matá-lo!",
+          });
+        }
+        resultadosPrivados.push({
+          jogadorId: alvo.jogador.id,
+          mensagem:
+            "Alguém tentou te atacar na noite passada, mas sua defesa era muito alta!",
+        });
+      }
+
+      return false;
+    };
 
     if (this.jesterLinchadoInfo && this.jesterLinchadoInfo.alvoId) {
       const alvo = this.jogadores.find(
@@ -494,11 +565,16 @@ class Game {
       const visitantes = visitasNoturnas.get(veteranId) || [];
 
       visitantes.forEach((nomeVisitante) => {
-        mortes.push(nomeVisitante);
-        resultadosPrivados.push({
-          jogadorId: veteranId,
-          mensagem: `Você atirou em alguém que te visitou!`,
-        });
+        const visitante = this.jogadores.find(
+          (j) => j.jogador.nomeFicticio === nomeVisitante,
+        );
+        if (visitante) {
+          resolverAtaque(veteran, visitante, "Powerful");
+          resultadosPrivados.push({
+            jogadorId: veteranId,
+            mensagem: `Você atirou em alguém que te visitou!`,
+          });
+        }
       });
     });
 
@@ -562,36 +638,10 @@ class Game {
           });
           break;
         case "Vigilante":
-          const isAlvoPreso =
-            this.prisioneiro && this.prisioneiro.jogador.id === alvo.jogador.id;
-          if (isAlvoPreso) {
-            resultadosPrivados.push({
-              jogadorId: ator.jogador.id,
-              mensagem: "Seu alvo estava na prisão.",
-            });
-            resultadosPrivados.push({
-              jogadorId: alvo.jogador.id,
-              mensagem: "Alguém tentou te atacar, enquanto estava na prisão.",
-            });
-            return;
-          }
-
           ator.bulletsRemaining--;
-
-          if (curas.has(alvo.jogador.id)) {
-            const doctorId = curas.get(alvo.jogador.id);
-            resultadosPrivados.push({
-              jogadorId: doctorId,
-              mensagem:
-                "Seu alvo foi atacado, mas você chegou a tempo de salvá-lo!",
-            });
-          } else {
-            // Se o alvo não foi curado, ele morre
-            mortes.push(alvo.jogador.nomeFicticio);
-            // Verifica se o alvo era da cidade para aplicar a culpa
-            if (alvo.papel.alignment.startsWith("Town")) {
-              this.vigilantesComCulpa.add(ator.jogador.id);
-            }
+          const matou = resolverAtaque(ator, alvo, "Basic");
+          if (matou && alvo.papel.alignment.startsWith("Town")) {
+            this.vigilantesComCulpa.add(ator.jogador.id);
           }
           break;
         case "Mafioso":
@@ -607,16 +657,7 @@ class Game {
           ) {
             return;
           }
-          // Se o alvo não foi curado, ele morre.
-          if (curas.has(alvo.jogador.id)) {
-            const doctorId = curas.get(alvo.jogador.id);
-            resultadosPrivados.push({
-              jogadorId: doctorId,
-              mensagem: `Seu alvo foi atacado, mas você o salvou!`,
-            });
-          } else {
-            mortes.push(alvo.jogador.nomeFicticio);
-          }
+          resolverAtaque(ator, alvo, "Basic");
           break;
       }
     });
