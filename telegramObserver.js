@@ -154,7 +154,7 @@ class TelegramBotObserver {
           if (
             p.status === "morto" &&
             p.papel.nome === "Medium" &&
-            !jogo.mediumsQueUsaramSeance.has(p.jogador.id)
+            !jogo.mediumQueUsaramSeance.has(p.jogador.id)
           ) {
             this.bot.sendMessage(
               p.jogador.id,

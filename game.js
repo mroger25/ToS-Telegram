@@ -97,7 +97,7 @@ class Game {
       return;
     }
     if (this.jogadores.some((j) => j.id === jogador.id)) {
-      this.notifyObservers("sala_ja_existe", { jogadorId: jogador.id });
+      this.notifyObservers("jogador_ja_existe", { jogadorId: jogador.id });
       return;
     }
     this.jogadores.push(jogador);
@@ -115,7 +115,7 @@ class Game {
     const nomeRemetente = remetenteInfo.jogador.nomeFicticio;
     const mortos = this.jogadores.filter((j) => j.status === "morto");
     const mediumsVivos = this.jogadoresVivos.filter(
-      (j) => j.papel.nome === "Medium"
+      (j) => j.papel.nome === "Medium",
     );
 
     // Quem pode ouvir: todos os mortos e os médiuns vivos (que não estejam presos)
@@ -206,7 +206,7 @@ class Game {
         // Adiciona quem votou 'culpado' ou se absteve
         if (veredito !== "inocente") {
           const eleitor = this.jogadoresVivos.find(
-            (j) => j.jogador.id === votadorId
+            (j) => j.jogador.id === votadorId,
           );
           if (eleitor) {
             eleitoresCulpados.push(eleitor);
@@ -223,8 +223,9 @@ class Game {
     }
 
     // Remove o jogador da lista de vivos
+    jogadorMorto.status = "morto";
     this.jogadoresVivos = this.jogadoresVivos.filter(
-      (j) => j.jogador.id !== jogadorMorto.jogador.id
+      (j) => j.jogador.id !== jogadorMorto.jogador.id,
     );
 
     this.notifyObservers("jogador_linchado", { jogadorMorto: jogadorMorto });
@@ -239,7 +240,9 @@ class Game {
     this.fase = "discussao";
 
     const eventosDaNoite =
-      this.dia > 1 ? this.processarAcoesNoturnas() : { mortes: [] };
+      this.dia > 1
+        ? this.processarAcoesNoturnas()
+        : { mortes: [], resultadosPrivados: [] };
 
     if (this.verificarFimDeJogo()) return;
 
@@ -247,6 +250,7 @@ class Game {
       dia: this.dia,
       jogadoresVivos: this.jogadoresVivos,
       mortes: eventosDaNoite.mortes,
+      resultadosPrivados: eventosDaNoite.resultadosPrivados,
     });
 
     if (this.dia === 1) {
@@ -296,11 +300,11 @@ class Game {
   iniciarPrisao(jailorId) {
     if (this.fase !== "discussao") return;
     const jailor = this.jogadoresVivos.find(
-      (j) => j.jogador.id === jailorId && j.papel.nome === "Jailor"
+      (j) => j.jogador.id === jailorId && j.papel.nome === "Jailor",
     );
     if (jailor) {
       const alvos = this.jogadoresVivos.filter(
-        (j) => j.jogador.id !== jailorId
+        (j) => j.jogador.id !== jailorId,
       );
       this.notifyObservers("exibir_alvos_prisao", { jailorId, alvos });
     }
@@ -312,7 +316,7 @@ class Game {
       (j) =>
         j.jogador.id === mediumId &&
         j.papel.nome === "Medium" &&
-        j.status === "morto"
+        j.status === "morto",
     );
     if (medium && !this.mediumQueUsaramSeance.has(mediumId)) {
       this.notifyObservers("exibir_alvos_seance", {
@@ -355,7 +359,7 @@ class Game {
 
     if (this.jesterLinchadoInfo && this.jesterLinchadoInfo.alvoId) {
       const alvo = this.jogadores.find(
-        (j) => j.jogador.id === this.jesterLinchadoInfo.alvoId
+        (j) => j.jogador.id === this.jesterLinchadoInfo.alvoId,
       );
       if (alvo) {
         mortes.push(alvo.jogador.nomeFicticio);
@@ -368,7 +372,7 @@ class Game {
     // Lógica de suicídio do Vigilante
     this.vigilantesComCulpa.forEach((vigilanteId) => {
       const vigilante = this.jogadores.find(
-        (j) => j.jogador.id === vigilanteId
+        (j) => j.jogador.id === vigilanteId,
       );
       if (vigilante && vigilante.status === "vivo") {
         mortes.push(vigilante.jogador.nomeFicticio);
@@ -413,7 +417,7 @@ class Game {
     }
 
     const acoesOrdenadas = Array.from(this.acoesNoturnas.values()).sort(
-      (a, b) => (a.ator.papel.priority || 99) - (b.ator.papel.priority || 99)
+      (a, b) => (a.ator.papel.priority || 99) - (b.ator.papel.priority || 99),
     );
 
     // Primeira passagem
@@ -462,7 +466,7 @@ class Game {
     });
 
     const acoesDoTavernKeeper = acoesOrdenadas.filter(
-      (a) => a.ator.papel.nome === "Tavern Keeper"
+      (a) => a.ator.papel.nome === "Tavern Keeper",
     );
     acoesDoTavernKeeper.forEach(({ ator, alvo }) => {
       const isSKPreso =
@@ -594,7 +598,7 @@ class Game {
         case "Godfather":
         case "Serial Killer":
           const tavernKeeperQueBloqueou = acoesDoTavernKeeper.find(
-            (a) => a.alvo.jogador.id === ator.jogador.id
+            (a) => a.alvo.jogador.id === ator.jogador.id,
           );
           if (
             ator.papel.nome === "Serial Killer" &&
@@ -620,7 +624,7 @@ class Game {
     const mortesUnicas = [...new Set(mortes)];
     mortesUnicas.forEach((nomeMorto) => {
       const jogadorMorto = this.jogadores.find(
-        (j) => j.jogador.nomeFicticio === nomeMorto
+        (j) => j.jogador.nomeFicticio === nomeMorto,
       );
       if (jogadorMorto) jogadorMorto.status = "morto";
     });
@@ -628,6 +632,8 @@ class Game {
     this.jogadoresVivos = this.jogadores.filter((j) => j.status === "vivo");
     this.prisioneiro = null;
     this.jailorDecisao = null;
+    this.veteransOnAlert.clear();
+    this.seanceAlvos.clear();
 
     return { mortes: mortesUnicas, resultadosPrivados };
   }
@@ -733,7 +739,7 @@ class Game {
 
     // Verificar se houve empate
     const empates = Array.from(contagem.values()).filter(
-      (v) => v === maxVotos
+      (v) => v === maxVotos,
     ).length;
 
     if (
@@ -747,7 +753,7 @@ class Game {
     }
 
     this.jogadorEmJulgamento = this.jogadoresVivos.find(
-      (j) => j.jogador.id === maisVotadoId
+      (j) => j.jogador.id === maisVotadoId,
     );
     this.iniciarDefesa();
   }
@@ -756,7 +762,7 @@ class Game {
     if (this.fase !== "noite") return;
     const ator = this.jogadoresVivos.find((j) => j.jogador.id === atorId);
     const alvo = this.jogadoresVivos.find(
-      (j) => j.jogador.nomeFicticio === alvoNomeFicticio
+      (j) => j.jogador.nomeFicticio === alvoNomeFicticio,
     );
     if (ator && alvo) {
       this.acoesNoturnas.set(atorId, { ator, alvo });
@@ -770,7 +776,7 @@ class Game {
   registrarAlerta(veteranId) {
     if (this.fase !== "noite") return;
     const veteran = this.jogadoresVivos.find(
-      (j) => j.jogador.id === veteranId && j.papel.nome === "Veteran"
+      (j) => j.jogador.id === veteranId && j.papel.nome === "Veteran",
     );
     if (veteran && veteran.alertsRemaining > 0) {
       this.veteransOnAlert.add(veteran.jogador.id);
@@ -786,7 +792,7 @@ class Game {
     if (this.fase !== "noite" || !this.prisioneiro) return;
 
     const jailor = this.jogadores.find(
-      (j) => j.jogador.id === jailorId && j.papel.nome === "Jailor"
+      (j) => j.jogador.id === jailorId && j.papel.nome === "Jailor",
     );
     // Verifica se o Jailor está vivo e se tem execuções restantes
     if (jailor && jailor.status === "vivo" && this.jailorExecutions > 0) {
@@ -801,7 +807,7 @@ class Game {
       this.jesterLinchadoInfo.jesterId === jesterId
     ) {
       const alvo = this.jesterLinchadoInfo.eleitores.find(
-        (j) => j.jogador.nomeFicticio === alvoNomeFicticio
+        (j) => j.jogador.nomeFicticio === alvoNomeFicticio,
       );
       if (alvo) {
         this.jesterLinchadoInfo.alvoId = alvo.jogador.id;
@@ -816,10 +822,10 @@ class Game {
   registrarPrisao(jailorId, alvoNomeFicticio) {
     if (this.fase !== "discussao") return;
     const jailor = this.jogadoresVivos.find(
-      (j) => j.jogador.id === jailorId && j.papel.nome === "Jailor"
+      (j) => j.jogador.id === jailorId && j.papel.nome === "Jailor",
     );
     const alvo = this.jogadoresVivos.find(
-      (j) => j.jogador.nomeFicticio === alvoNomeFicticio
+      (j) => j.jogador.nomeFicticio === alvoNomeFicticio,
     );
     if (jailor && alvo) {
       this.prisioneiro = alvo;
@@ -835,9 +841,9 @@ class Game {
   registrarSeance(mediumId, alvoNomeFicticio) {
     if (this.fase !== "discussao" && this.fase !== "votacao") return;
 
-    const medium = this.jogadores.find((j) => j.jogador.id === medium);
+    const medium = this.jogadores.find((j) => j.jogador.id === mediumId);
     const alvo = this.jogadoresVivos.find(
-      (j) => j.jogador.nomeFicticio === alvoNomeFicticio
+      (j) => j.jogador.nomeFicticio === alvoNomeFicticio,
     );
 
     if (medium && alvo && !this.mediumQueUsaramSeance.has(mediumId)) {
@@ -854,7 +860,7 @@ class Game {
 
     const votador = this.jogadoresVivos.find((j) => j.jogador.id === votadorId);
     const alvo = this.jogadoresVivos.find(
-      (j) => j.jogador.nomeFicticio === alvoNomeFicticio
+      (j) => j.jogador.nomeFicticio === alvoNomeFicticio,
     );
 
     if (votador && alvo && votador.jogador.id === alvo.jogador.id) {
@@ -889,7 +895,7 @@ class Game {
   revealMayor(playerId) {
     if (this.fase !== "discussao" && this.fase !== "votacao") return;
     const mayor = this.jogadoresVivos.find(
-      (j) => j.jogador.id === playerId && j.papel.nome === "Mayor"
+      (j) => j.jogador.id === playerId && j.papel.nome === "Mayor",
     );
     if (mayor && !mayor.isMayorRevealed) {
       mayor.isMayorRevealed = true;
@@ -933,13 +939,13 @@ class Game {
     this.jogadores = jogadoresComPapeis;
 
     const executioner = this.jogadores.find(
-      (j) => j.papel.nome === "Executioner"
+      (j) => j.papel.nome === "Executioner",
     );
     if (executioner) {
       const alvosPossiveis = this.jogadores.filter(
         (j) =>
           j.papel.alignment.startsWith("Town") &&
-          ["Jailor", "Mayor"].includes(j.papel.nome)
+          !["Jailor", "Mayor"].includes(j.papel.nome),
       );
       if (alvosPossiveis.length > 0) {
         executioner.alvoExecutioner =
@@ -985,12 +991,12 @@ class Game {
     }
     const contagemFaccao = _.countBy(
       vivos,
-      (j) => j.papel.alignment.split(" ")[0]
+      (j) => j.papel.alignment.split(" ")[0],
     );
     const townVivos = contagemFaccao["Town"] || 0;
     const mafiaVivos = contagemFaccao["Mafia"] || 0;
     const neutralKillingVivos = vivos.filter(
-      (j) => j.papel.alignment === "Neutral Killing"
+      (j) => j.papel.alignment === "Neutral Killing",
     ).length;
 
     let fimDeJogo = false;
