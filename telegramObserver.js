@@ -26,7 +26,7 @@ class TelegramBotObserver {
                   ],
                 ],
               },
-            }
+            },
           )
           .then((msg) => {
             this.lobbyMessageIds.push(msg.message_id);
@@ -40,7 +40,7 @@ class TelegramBotObserver {
       case "jogador_entrou":
         this.bot.sendMessage(
           dados.jogadorId,
-          `Você entrou na sala ${jogo.nome}.`
+          `Você entrou na sala ${jogo.nome}.`,
         );
         if (this.messageIdListaJogadores) {
           const textoLista =
@@ -64,7 +64,7 @@ class TelegramBotObserver {
       case "falha_ao_iniciar":
         this.bot.sendMessage(
           this.chatId,
-          `A sala ${jogo.nome} foi excluída por não ter atingido o número mínimo de jogadores.`
+          `A sala ${jogo.nome} foi excluída por não ter atingido o número mínimo de jogadores.`,
         );
 
         this.lobbyMessageIds.forEach((id) => {
@@ -72,8 +72,8 @@ class TelegramBotObserver {
             .deleteMessage(this.chatId, id)
             .catch((err) =>
               console.log(
-                "Não foi possível apagar a mensagem, talvez já tenha sido removida."
-              )
+                "Não foi possível apagar a mensagem, talvez já tenha sido removida.",
+              ),
             );
         });
 
@@ -82,7 +82,7 @@ class TelegramBotObserver {
       case "jogo_iniciando":
         this.bot.sendMessage(
           this.chatId,
-          `O jogo já vai começar. Aguarde enquanto os papéis são distribuídos.`
+          `O jogo já vai começar. Aguarde enquanto os papéis são distribuídos.`,
         );
 
         this.lobbyMessageIds.forEach((id) => {
@@ -90,8 +90,8 @@ class TelegramBotObserver {
             .deleteMessage(this.chatId, id)
             .catch((err) =>
               console.log(
-                "Não foi possível apagar a mensagem, talvez já tenha sido removida."
-              )
+                "Não foi possível apagar a mensagem, talvez já tenha sido removida.",
+              ),
             );
         });
 
@@ -111,6 +111,13 @@ class TelegramBotObserver {
           if (papel.nome === "Executioner" && jogadorInfo.alvoExecutioner) {
             mensagem += `Seu alvo é *${jogadorInfo.alvoExecutioner}*. Sua missão é fazer com que a cidade o linche!\n\n`;
           }
+          if (papel.alignment.startsWith("Mafia")) {
+            const aliados = jogo.jogadores
+              .filter((j) => j.papel.alignment.startsWith("Mafia"))
+              .map((j) => `- ${j.jogador.nomeFicticio} (${j.papel.nome})`)
+              .join("\n");
+            mensagem += `Membros da Máfia:\n${aliados}\n\n`;
+          }
           mensagem += `Aguarde o início do primeiro dia.`;
 
           this.bot.sendMessage(jogador.id, mensagem, {
@@ -119,7 +126,7 @@ class TelegramBotObserver {
         });
         this.bot.sendMessage(
           this.chatId,
-          "Os papéis foram distribuídos! O jogo começa agora. Que se inicie o primeiro dia!"
+          "Os papéis foram distribuídos! O jogo começa agora. Que se inicie o primeiro dia!",
         );
         break;
 
@@ -127,7 +134,7 @@ class TelegramBotObserver {
         let mensagemDia = `*Dia ${dados.dia}*\n\n`;
         if (dados.dia > 1 && dados.mortes.length > 0) {
           mensagemDia += `A noite passada foi agitada. *${dados.mortes.join(
-            ", "
+            ", ",
           )}* foi encontrado(a) morto(a).\n\n`;
         } else if (dados.dia > 1) {
           mensagemDia += "A noite foi calma e ninguém morreu.\n\n";
@@ -158,7 +165,7 @@ class TelegramBotObserver {
           ) {
             this.bot.sendMessage(
               p.jogador.id,
-              "Você está morto, mas tem uma última chance de falar com os vivos. Use /seance [nome] durante o dia para escolher um alvo para contatar esta noite."
+              "Você está morto, mas tem uma última chance de falar com os vivos. Use /seance [nome] durante o dia para escolher um alvo para contatar esta noite.",
             );
           }
         });
@@ -186,7 +193,7 @@ class TelegramBotObserver {
               reply_markup: {
                 inline_keyboard: tecladoVotacao,
               },
-            }
+            },
           )
           .then((msg) => {
             this.votacaoMessageId = msg.message_id;
@@ -197,14 +204,14 @@ class TelegramBotObserver {
         // Opcional: Anunciar cada voto para tornar a votação aberta
         this.bot.sendMessage(
           this.chatId,
-          `️️✔️ ${dados.votador} votou em ${dados.alvo}.`
+          `️️✔️ ${dados.votador} votou em ${dados.alvo}.`,
         );
         break;
 
       case "votacao_sem_julgamento":
         this.bot.sendMessage(
           this.chatId,
-          "A votação terminou em empate ou ninguém recebeu votos suficientes. Ninguém irá a julgamento hoje."
+          "A votação terminou em empate ou ninguém recebeu votos suficientes. Ninguém irá a julgamento hoje.",
         );
         break;
 
@@ -212,7 +219,7 @@ class TelegramBotObserver {
         this.bot.sendMessage(
           this.chatId,
           `O povo de Salem decidiu! *${dados.acusado.jogador.nomeFicticio}* foi levado(a) à forca. Você tem 30 segundos para se defender.`,
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
         );
         break;
 
@@ -236,7 +243,7 @@ class TelegramBotObserver {
             {
               parse_mode: "Markdown",
               reply_markup: { inline_keyboard: tecladoJulgamento },
-            }
+            },
           )
           .then((msg) => {
             this.julgamentoMessageId = msg.message_id;
@@ -261,7 +268,7 @@ class TelegramBotObserver {
         this.bot.sendMessage(
           this.chatId,
           `O povo decidiu! *${dados.jogador.jogador.nomeFicticio}* foi considerado(a) inocente e desce da forca.`,
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
         );
         break;
 
@@ -269,7 +276,7 @@ class TelegramBotObserver {
         this.bot.sendMessage(
           this.chatId,
           `O povo decidiu! *${dados.acusado.jogador.nomeFicticio}* foi considerado(a) culpado(a)! Você tem 15 segundos para suas últimas palavras.`,
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
         );
         break;
 
@@ -295,7 +302,7 @@ class TelegramBotObserver {
             `*Começa a noite ${dados.dia}*.\n\n` +
             `Se você tem uma ação noturna, use-a em seu chat privado comigo.\n` +
             `Vocês têm 1 minuto.`,
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
         );
 
         // Enviar mensagens privadas para papéis com ações
@@ -319,7 +326,7 @@ class TelegramBotObserver {
                     ],
                   ],
                 },
-              }
+              },
             );
           }
 
@@ -329,7 +336,7 @@ class TelegramBotObserver {
               this.bot.sendMessage(
                 jogadorInfo.jogador.id,
                 "Você recarrega sua arma, mas decide" +
-                  " esperar um dia antes de usá-la."
+                  " esperar um dia antes de usá-la.",
               );
             } else if (jogadorInfo.bulletsRemaining > 0) {
               const alvos = dados.jogadoresVivos
@@ -344,12 +351,12 @@ class TelegramBotObserver {
                 jogadorInfo.jogador.id,
                 `Você tem ${jogadorInfo.bulletsRemaining} bala(s) restante(s).\n\n` +
                   `Escolha um alvo, se quiser atirar:`,
-                { reply_markup: { inline_keyboard: alvos } }
+                { reply_markup: { inline_keyboard: alvos } },
               );
             } else {
               this.bot.sendMessage(
                 jogadorInfo.jogador.id,
-                "Você não tem mais balas."
+                "Você não tem mais balas.",
               );
             }
           }
@@ -357,7 +364,16 @@ class TelegramBotObserver {
           // Lógica para os outros papéis
           else if (jogadorInfo.papel.temAcaoNoturna) {
             let alvos = dados.jogadoresVivos
-              .filter((alvo) => alvo.jogador.id !== jogadorInfo.jogador.id)
+              .filter((alvo) => {
+                if (alvo.jogador.id === jogadorInfo.jogador.id) return false;
+                if (
+                  jogadorInfo.papel.alignment.startsWith("Mafia") &&
+                  alvo.papel.alignment.startsWith("Mafia")
+                ) {
+                  return false;
+                }
+                return true;
+              })
               .map((alvo) => [
                 {
                   text: alvo.jogador.nomeFicticio,
@@ -376,12 +392,12 @@ class TelegramBotObserver {
               this.bot.sendMessage(
                 jogadorInfo.jogador.id,
                 "É noite. Escolha seu alvo:",
-                { reply_markup: { inline_keyboard: alvos } }
+                { reply_markup: { inline_keyboard: alvos } },
               );
             } else {
               this.bot.sendMessage(
                 jogadorInfo.jogador.id,
-                "É noite, mas não há alvos disponíveis."
+                "É noite, mas não há alvos disponíveis.",
               );
             }
           }
@@ -391,7 +407,7 @@ class TelegramBotObserver {
       case "alerta_ativado":
         this.bot.sendMessage(
           dados.veteranId,
-          `Você está em alerta! Você tem ${dados.remaining} alertas restantes.`
+          `Você está em alerta! Você tem ${dados.remaining} alertas restantes.`,
         );
         break;
 
@@ -399,7 +415,7 @@ class TelegramBotObserver {
         this.bot.sendMessage(
           dados.jogadorId,
           `Sua ação contra *${dados.nomeAlvo}* foi registrada.`,
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
         );
         break;
 
@@ -407,14 +423,14 @@ class TelegramBotObserver {
         this.bot.sendMessage(
           this.chatId,
           `O jogo acabou!\n*Vencedores: ${dados.vencedores}*`,
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
         );
         break;
 
       case "jester_linchado":
         this.bot.sendMessage(
           this.chatId,
-          `🤣 O Jester se vingará do túmulo! 🤣`
+          `🤣 O Jester se vingará do túmulo! 🤣`,
         );
 
         const tecladoHaunt = dados.eleitores.map((alvo) => [
@@ -429,13 +445,13 @@ class TelegramBotObserver {
             dados.jesterId,
             "Sua hora chegou! Escolha um dos jogadores que " +
               "votaram contra você para levar junto para o túmulo:",
-            { reply_markup: { inline_keyboard: tecladoHaunt } }
+            { reply_markup: { inline_keyboard: tecladoHaunt } },
           );
         } else {
           this.bot.sendMessage(
             dados.jesterId,
             "Parece que ninguém votou contra você. O " +
-              "destino escolherá uma vítima aleatória."
+              "destino escolherá uma vítima aleatória.",
           );
         }
         break;
@@ -444,7 +460,7 @@ class TelegramBotObserver {
         this.bot.sendMessage(
           dados.jesterId,
           `Sua escolha foi registrada. *${dados.alvoNome}* sentirá sua ira.`,
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
         );
         break;
 
@@ -462,7 +478,7 @@ class TelegramBotObserver {
             `Vocês podem conversar anonimamente durante a noite.\n` +
             `Use /execute se decidir matá-lo(a).\n` +
             "Esta ação não pode ser desfeita.",
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
         );
 
         // Mensagem para o Prisioneiro
@@ -471,21 +487,21 @@ class TelegramBotObserver {
           `Você foi preso(a) pelo Jailor!\n` +
             `Vocês podem conversar anonimamente.\n` +
             `Você não poderá usar sua habilidade esta noite.`,
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
         );
         break;
 
       case "prisao_falhou":
         this.bot.sendMessage(
           dados.jogadorId,
-          "Ação falhou. Ou você não é o Jailor, ou o alvo não foi encontrado."
+          "Ação falhou. Ou você não é o Jailor, ou o alvo não foi encontrado.",
         );
         break;
 
       case "execucao_registrada":
         this.bot.sendMessage(
           dados.jailorId,
-          "Sua decisão de executar o prisioneiro foi registrada."
+          "Sua decisão de executar o prisioneiro foi registrada.",
         );
         break;
 
@@ -493,7 +509,15 @@ class TelegramBotObserver {
         this.bot.sendMessage(
           dados.destinatarioId,
           `*${dados.nomeRemetente}:* ${dados.texto}`,
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
+        );
+        break;
+
+      case "mensagem_mafia":
+        this.bot.sendMessage(
+          dados.destinatarioId,
+          `🔫 *${dados.nomeRemetente}:* ${dados.texto}`,
+          { parse_mode: "Markdown" },
         );
         break;
 
@@ -503,7 +527,7 @@ class TelegramBotObserver {
           `*REVELAÇÃO DE CARGO!*\n\n` +
             `*${dados.mayor.jogador.nomeFicticio}* revelou-se como o *Mayor*!\n\n` +
             `Seus votos agora contam como 3.`,
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
         );
         break;
 
@@ -511,14 +535,14 @@ class TelegramBotObserver {
         this.bot.sendMessage(
           dados.mediumId,
           `Você escolheu fazer um contato espiritual com *${dados.alvoNome}*. Você falará com ele(a) esta noite.`,
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
         );
         break;
 
       case "seance_iniciada":
         this.bot.sendMessage(
           dados.alvoId,
-          "Um Medium está tentando falar com você do além... Você pode responder diretamente nesta conversa."
+          "Um Medium está tentando falar com você do além... Você pode responder diretamente nesta conversa.",
         );
         break;
 
@@ -526,7 +550,7 @@ class TelegramBotObserver {
         this.bot.sendMessage(
           dados.destinatarioId,
           `👻 *${dados.nomeRemetente}:* ${dados.texto}`,
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
         );
         break;
 
@@ -534,7 +558,7 @@ class TelegramBotObserver {
         this.bot.sendMessage(
           dados.destinatarioId,
           `🗣️ *${dados.nomeRemetente}:* ${dados.texto}`,
-          { parse_mode: "Markdown" }
+          { parse_mode: "Markdown" },
         );
         break;
 
@@ -554,7 +578,7 @@ class TelegramBotObserver {
               reply_markup: {
                 inline_keyboard: tecladoPrisao,
               },
-            }
+            },
           );
         } else {
           this.bot.sendMessage(dados.jailorId, "Não há ninguém para prender.");
@@ -577,12 +601,12 @@ class TelegramBotObserver {
               reply_markup: {
                 inline_keyboard: tecladoSeance,
               },
-            }
+            },
           );
         } else {
           this.bot.sendMessage(
             dados.mediumId,
-            "Não há ninguém vivo para contatar."
+            "Não há ninguém vivo para contatar.",
           );
         }
         break;

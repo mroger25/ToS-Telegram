@@ -195,6 +195,23 @@ class Game {
     }
   }
 
+  encaminharMensagemMafia(remetenteId, texto, remetenteInfo) {
+    const membrosMafia = this.jogadoresVivos.filter(
+      (j) =>
+        j.papel.alignment.startsWith("Mafia") &&
+        j.jogador.id !== remetenteId &&
+        (!this.prisioneiro || this.prisioneiro.jogador.id !== j.jogador.id),
+    );
+
+    membrosMafia.forEach((membro) => {
+      this.notifyObservers("mensagem_mafia", {
+        destinatarioId: membro.jogador.id,
+        nomeRemetente: `${remetenteInfo.jogador.nomeFicticio} (${remetenteInfo.papel.nome})`,
+        texto,
+      });
+    });
+  }
+
   executarLinchamento() {
     const jogadorMorto = this.jogadorEmJulgamento;
 
@@ -500,9 +517,33 @@ class Game {
         curas.set(veteranId, "alert");
       });
 
-      // if (ator.papel.nome !== "Lookout") {
-      registrarVisita(ator, alvo);
-      // }
+      const mafiosoVivo = this.jogadoresVivos.find(
+        (j) => j.papel.nome === "Mafioso",
+      );
+      const mafiosoLivre =
+        mafiosoVivo && !bloqueios.has(mafiosoVivo.jogador.id);
+
+      if (ator.papel.nome === "Godfather" && mafiosoLivre) {
+        // O Godfather não sai de casa; quem visita o alvo escolhido por ele é o Mafioso
+        if (!bloqueios.has(ator.jogador.id)) {
+          registrarVisita(mafiosoVivo, alvo);
+        }
+      } else if (ator.papel.nome === "Mafioso") {
+        // Só registra a visita própria do Mafioso se o Godfather não tiver dado uma ordem
+        const gfVivo = this.jogadoresVivos.find(
+          (j) => j.papel.nome === "Godfather",
+        );
+        const gfDeuOrdem =
+          gfVivo &&
+          !bloqueios.has(gfVivo.jogador.id) &&
+          this.acoesNoturnas.has(gfVivo.jogador.id);
+
+        if (!bloqueios.has(ator.jogador.id) && !gfDeuOrdem) {
+          registrarVisita(ator, alvo);
+        }
+      } else {
+        registrarVisita(ator, alvo);
+      }
 
       switch (ator.papel.nome) {
         case "Tavern Keeper":
@@ -644,8 +685,6 @@ class Game {
             this.vigilantesComCulpa.add(ator.jogador.id);
           }
           break;
-        case "Mafioso":
-        case "Godfather":
         case "Serial Killer":
           const tavernKeeperQueBloqueou = acoesDoTavernKeeper.find(
             (a) => a.alvo.jogador.id === ator.jogador.id,
@@ -661,6 +700,37 @@ class Game {
           break;
       }
     });
+
+    // Coordenação do ataque da Máfia (apenas 1 morte por noite)
+    const acaoGF = acoesOrdenadas.find(
+      (a) => a.ator.papel.nome === "Godfather",
+    );
+    const acaoMafioso = acoesOrdenadas.find(
+      (a) => a.ator.papel.nome === "Mafioso",
+    );
+
+    const gfDisponivel = acaoGF && !bloqueios.has(acaoGF.ator.jogador.id);
+    const mafiosoDisponivel =
+      acaoMafioso && !bloqueios.has(acaoMafioso.ator.jogador.id);
+
+    // Define quem é o alvo (Godfather tem prioridade sobre o Mafioso)
+    const alvoMafia =
+      (gfDisponivel && acaoGF.alvo) || (mafiosoDisponivel && acaoMafioso.alvo);
+
+    if (alvoMafia) {
+      // Quem faz a visita/ataque: Mafioso se estiver vivo e livre; senão, o Godfather
+      const mafiosoVivo = this.jogadoresVivos.find(
+        (j) => j.papel.nome === "Mafioso",
+      );
+      const mafiosoLivre =
+        mafiosoVivo && !bloqueios.has(mafiosoVivo.jogador.id);
+
+      const executor = mafiosoLivre ? mafiosoVivo : acaoGF?.ator;
+
+      if (executor) {
+        resolverAtaque(executor, alvoMafia, "Basic");
+      }
+    }
 
     const mortesUnicas = [...new Set(mortes)];
     mortesUnicas.forEach((nomeMorto) => {
@@ -723,6 +793,16 @@ class Game {
         (jogador.papel.nome === "Jailor" && jogador.status === "vivo"))
     ) {
       this.encaminharMensagemPrisao(remetenteId, texto);
+      return;
+    }
+
+    // Chat noturno da Máfia
+    if (
+      this.fase === "noite" &&
+      jogador.status === "vivo" &&
+      jogador.papel.alignment.startsWith("Mafia")
+    ) {
+      this.encaminharMensagemMafia(remetenteId, texto, jogador);
       return;
     }
 
