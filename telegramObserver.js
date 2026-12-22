@@ -420,9 +420,36 @@ class TelegramBotObserver {
         break;
 
       case "jogo_finalizado":
+        let msgFim = `O jogo acabou!\n*Vencedores: ${dados.vencedores}*`;
+        if (
+          dados.vencedoresIndividuais &&
+          dados.vencedoresIndividuais.length > 0
+        ) {
+          msgFim += `\n*Vencedores individuais:* ${dados.vencedoresIndividuais.join(", ")}`;
+        }
+        this.bot.sendMessage(this.chatId, msgFim, { parse_mode: "Markdown" });
+        break;
+
+      case "executioner_venceu":
         this.bot.sendMessage(
           this.chatId,
-          `O jogo acabou!\n*Vencedores: ${dados.vencedores}*`,
+          `🪓 *${dados.executioner.jogador.nomeFicticio}* era o *Executioner* e cumpriu seu objetivo de linchar seu alvo!`,
+          { parse_mode: "Markdown" },
+        );
+        break;
+
+      case "executioner_virou_jester":
+        this.bot.sendMessage(
+          dados.jogadorId,
+          "Seu alvo morreu durante a noite! Sua obsessão te enlouqueceu e agora você é um *Jester*. Faça a cidade linchar você para vencer!",
+          { parse_mode: "Markdown" },
+        );
+        break;
+
+      case "mafia_promovida":
+        this.bot.sendMessage(
+          dados.jogadorId,
+          `O chefe anterior caiu. Você foi promovido a *${dados.novoPapel}*!`,
           { parse_mode: "Markdown" },
         );
         break;

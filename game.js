@@ -212,12 +212,39 @@ class Game {
     });
   }
 
+  verificarPromocaoMafia() {
+    const mafiaViva = this.jogadoresVivos.filter((j) =>
+      j.papel.alignment.startsWith("Mafia"),
+    );
+    if (mafiaViva.length === 0) return;
+
+    const temGF = mafiaViva.some((j) => j.papel.nome === "Godfather");
+    const mafioso = mafiaViva.find((j) => j.papel.nome === "Mafioso");
+    const framer = mafiaViva.find((j) => j.papel.nome === "Framer");
+
+    if (!temGF && mafioso) {
+      mafioso.papel = { nome: "Godfather", ...PAPEIS_DETALHES["Godfather"] };
+      this.notifyObservers("mafia_promovida", {
+        jogadorId: mafioso.jogador.id,
+        novoPapel: "Godfather",
+      });
+    } else if (!temGF && !mafioso && framer) {
+      framer.papel = { nome: "Mafioso", ...PAPEIS_DETALHES["Mafioso"] };
+      this.notifyObservers("mafia_promovida", {
+        jogadorId: framer.jogador.id,
+        novoPapel: "Mafioso",
+      });
+    }
+  }
+
   executarLinchamento() {
     const jogadorMorto = this.jogadorEmJulgamento;
 
     // Lógica de vitória do Jester
     if (jogadorMorto.papel.nome === "Jester") {
-      this.vencedoresIndividuais.push(jogadorMorto.jogador.nomeFicticio);
+      this.vencedoresIndividuais.push(
+        `${jogadorMorto.jogador.nomeFicticio} (Jester)`,
+      );
       const eleitoresCulpados = [];
       for (const [votadorId, veredito] of this.votosJulgamento.entries()) {
         // Adiciona quem votou 'culpado' ou se absteve
@@ -238,6 +265,39 @@ class Game {
 
       this.notifyObservers("jester_linchado", this.jesterLinchadoInfo);
     }
+
+    // Logo após a lógica do Jester em executarLinchamento():
+    if (eleitoresCulpados.length > 0) {
+      this.jesterLinchadoInfo = {
+        jesterId: jogadorMorto.jogador.id,
+        eleitores: eleitoresCulpados,
+      };
+      this.notifyObservers("jester_linchado", this.jesterLinchadoInfo);
+    }
+
+    // Lógica de vitória do Executioner
+    const executionerVencedor = this.jogadoresVivos.find(
+      (j) =>
+        j.papel.nome === "Executioner" &&
+        j.alvoExecutioner === jogadorMorto.jogador.nomeFicticio,
+    );
+    if (executionerVencedor) {
+      this.vencedoresIndividuais.push(
+        `${executionerVencedor.jogador.nomeFicticio} (Executioner)`,
+      );
+      this.notifyObservers("executioner_venceu", {
+        executioner: executionerVencedor,
+      });
+    }
+
+    // Atualiza status e lista de vivos
+    jogadorMorto.status = "morto";
+    this.jogadoresVivos = this.jogadoresVivos.filter(
+      (j) => j.jogador.id !== jogadorMorto.jogador.id,
+    );
+
+    this.verificarPromocaoMafia();
+    this.notifyObservers("jogador_linchado", { jogadorMorto });
 
     // Remove o jogador da lista de vivos
     jogadorMorto.status = "morto";
@@ -445,11 +505,13 @@ class Game {
       return false;
     };
 
-    if (this.jesterLinchadoInfo && this.jesterLinchadoInfo.alvoId) {
-      const alvo = this.jogadores.find(
-        (j) => j.jogador.id === this.jesterLinchadoInfo.alvoId,
-      );
-      if (alvo) {
+    if (this.jesterLinchadoInfo) {
+      const alvoId =
+        this.jesterLinchadoInfo.alvoId ||
+        _.sample(this.jesterLinchadoInfo.eleitores)?.jogador.id;
+
+      const alvo = this.jogadores.find((j) => j.jogador.id === alvoId);
+      if (alvo && alvo.status === "vivo") {
         mortes.push(alvo.jogador.nomeFicticio);
         alvo.causaDaMorte = "assombrado por um Jester vingativo";
       }
@@ -741,6 +803,24 @@ class Game {
     });
 
     this.jogadoresVivos = this.jogadores.filter((j) => j.status === "vivo");
+
+    // Se o alvo do Executioner morreu à noite, ele vira Jester
+    this.jogadoresVivos.forEach((j) => {
+      if (
+        j.papel.nome === "Executioner" &&
+        j.alvoExecutioner &&
+        mortesUnicas.includes(j.alvoExecutioner)
+      ) {
+        j.papel = { nome: "Jester", ...PAPEIS_DETALHES["Jester"] };
+        j.alvoExecutioner = null;
+        this.notifyObservers("executioner_virou_jester", {
+          jogadorId: j.jogador.id,
+        });
+      }
+    });
+
+    this.verificarPromocaoMafia();
+
     this.prisioneiro = null;
     this.jailorDecisao = null;
     this.veteransOnAlert.clear();
@@ -1147,7 +1227,10 @@ class Game {
 
     if (fimDeJogo) {
       this.estado = "finalizado";
-      this.notifyObservers("jogo_finalizado", { vencedores });
+      this.notifyObservers("jogo_finalizado", {
+        vencedores,
+        vencedoresIndividuais: this.vencedoresIndividuais,
+      });
     }
     return fimDeJogo;
   }
