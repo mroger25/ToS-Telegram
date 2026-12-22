@@ -3,6 +3,8 @@ const {
   LISTA_PAPEIS_CLASSICO,
   TOWN_KILLING_ROLES,
   RANDOM_TOWN_ROLES,
+  NEUTRAL_EVIL_ROLES,
+  LISTAS_PAPEIS_POR_QTD,
 } = require("./papeisClassico.js");
 const _ = require("lodash");
 
@@ -50,28 +52,38 @@ function gerarNomesFicticios(jogadores) {
 }
 
 function sortearPapeisModoClassico(numJogadores) {
-  let roleList = _.cloneDeep(LISTA_PAPEIS_CLASSICO);
+  const tabela = LISTAS_PAPEIS_POR_QTD[numJogadores] || LISTA_PAPEIS_CLASSICO;
+  let roleList = _.cloneDeep(tabela);
 
   const tkIndex = roleList.indexOf("Town Killing");
-  roleList[tkIndex] = _.sample(TOWN_KILLING_ROLES);
+  if (tkIndex !== -1) {
+    roleList[tkIndex] = _.sample(TOWN_KILLING_ROLES);
+  }
 
   const rtIndex = roleList.indexOf("Random Town");
-  roleList[rtIndex] = _.sample(RANDOM_TOWN_ROLES);
+  if (rtIndex !== -1) {
+    roleList[rtIndex] = _.sample(RANDOM_TOWN_ROLES);
+  }
 
-  const listaEmbaralhada = _.shuffle(roleList);
-  return listaEmbaralhada.slice(0, numJogadores);
+  const neIndex = roleList.indexOf("Neutral Evil");
+  if (neIndex !== -1) {
+    roleList[neIndex] = _.sample(NEUTRAL_EVIL_ROLES);
+  }
+
+  return _.shuffle(roleList).slice(0, numJogadores);
 }
 
 class Game {
   constructor(id, nome) {
     this.id = id;
     this.nome = nome;
-    this.minJogadores = 1;
+    this.minJogadores = 7;
     this.maxJogadores = 15;
     this.jogadores = [];
     this.estado = "lobby";
     this.observers = [];
     this.lobbyTimer = null;
+    this.phaseTimer = null;
     this.fase = null;
     this.dia = 0;
     this.jogadoresVivos = [];
@@ -92,6 +104,7 @@ class Game {
   }
 
   addPlayer(jogador) {
+    if (this.estado !== "lobby") return;
     if (this.jogadores.length >= this.maxJogadores) {
       this.notifyObservers("sala_cheia", { jogadorId: jogador.id });
       return;
@@ -213,6 +226,8 @@ class Game {
   }
 
   verificarPromocaoMafia() {
+    const gfExistiu = this.jogadores.some((j) => j.papel.nome === "Godfather");
+    if (!gfExistiu) return;
     const mafiaViva = this.jogadoresVivos.filter((j) =>
       j.papel.alignment.startsWith("Mafia"),
     );
@@ -331,9 +346,9 @@ class Game {
     });
 
     if (this.dia === 1) {
-      setTimeout(() => this.iniciarNoite(), 30000);
+      this.agendarProximaFase(() => this.iniciarNoite(), 30000);
     } else {
-      setTimeout(() => this.iniciarVotacao(), 120000);
+      this.agendarProximaFase(() => this.iniciarVotacao(), 120000);
     }
   }
 
@@ -344,7 +359,7 @@ class Game {
     });
 
     // 30 segundos para defesa
-    setTimeout(() => this.iniciarJulgamento(), 30000);
+    this.agendarProximaFase(() => this.iniciarJulgamento(), 30000);
   }
 
   iniciarJulgamento() {
@@ -355,7 +370,7 @@ class Game {
     });
 
     // 30 segundos para votar
-    setTimeout(() => this.processarJulgamento(), 30000);
+    this.agendarProximaFase(() => this.processarJulgamento(), 30000);
   }
 
   iniciarNoite() {
@@ -371,7 +386,7 @@ class Game {
       dia: this.dia,
       jogadoresVivos: this.jogadoresVivos,
     });
-    setTimeout(() => this.iniciarDia(), 60000);
+    this.agendarProximaFase(() => this.iniciarDia(), 60000);
   }
 
   iniciarPrisao(jailorId) {
@@ -410,7 +425,7 @@ class Game {
     });
 
     // 15 segundos para últimas palavras
-    setTimeout(() => this.executarLinchamento(), 15000);
+    this.agendarProximaFase(() => this.executarLinchamento(), 15000);
   }
 
   iniciarVotacao() {
@@ -419,7 +434,7 @@ class Game {
     this.notifyObservers("votacao_iniciou", {
       jogadoresVivos: this.jogadoresVivos,
     });
-    setTimeout(() => this.processarVotos(), 60000);
+    this.agendarProximaFase(() => this.processarVotos(), 60000);
   }
 
   notifyObservers(evento, dados) {
@@ -1083,9 +1098,11 @@ class Game {
 
   registrarVotoJulgamento(votadorId, veredito) {
     if (this.fase !== "julgamento") return;
-    // Não permite que o acusado vote no próprio julgamento
+    const votadorVivo = this.jogadoresVivos.find(
+      (j) => j.jogador.id === votadorId,
+    );
+    if (!votadorVivo) return;
     if (votadorId === this.jogadorEmJulgamento.jogador.id) return;
-
     this.votosJulgamento.set(votadorId, veredito);
     const votador = this.jogadores.find((j) => j.jogador.id === votadorId);
     this.notifyObservers("voto_julgamento_registrado", {
@@ -1104,10 +1121,29 @@ class Game {
     }
   }
 
+  registrarLastWill(jogadorId, texto) {
+    if (this.estado !== "em_jogo") return;
+    const jogador = this.jogadoresVivos.find((j) => j.jogador.id === jogadorId);
+    if (!jogador) {
+      this.notifyObservers("erro_last_will", {
+        jogadorId,
+        motivo: "Apenas jogadores vivos podem editar o testamento.",
+      });
+      return;
+    }
+    jogador.lastWill = texto.trim().slice(0, 500);
+    this.notifyObservers("last_will_salvo", {
+      jogadorId,
+      lastWill: jogador.lastWill,
+    });
+  }
+
   startGame() {
     const numJogadores = this.jogadores.length;
     if (numJogadores < this.minJogadores || numJogadores > this.maxJogadores) {
       this.estado = "finalizado";
+      this.limparTimerFase();
+      clearTimeout(this.lobbyTimer);
       this.notifyObservers("falha_ao_iniciar", {
         motivo: "jogadores_insuficientes",
       });
@@ -1134,6 +1170,7 @@ class Game {
         isMayorRevealed: false,
         alertsRemaining: PAPEIS_DETALHES[nomePapel]?.alertsRemaining,
         bulletsRemaining: PAPEIS_DETALHES[nomePapel]?.bulletsRemaining,
+        lastWill: "",
       });
     });
 
@@ -1158,7 +1195,7 @@ class Game {
     this.notifyObservers("papeis_distribuidos", {
       executionerTarget: executioner?.alvoExecutioner,
     });
-    setTimeout(() => this.iniciarDia(), 5000);
+    this.agendarProximaFase(() => this.iniciarDia(), 5000);
   }
 
   startLobbyTimer(timeoutMs, onTimerEndCallback) {
@@ -1173,6 +1210,22 @@ class Game {
         onTimerEndCallback();
       }
     }, timeoutMs);
+  }
+
+  limparTimerFase() {
+    if (this.phaseTimer) {
+      clearTimeout(this.phaseTimer);
+      this.phaseTimer = null;
+    }
+  }
+
+  agendarProximaFase(callback, tempoMs) {
+    this.limparTimerFase();
+    this.phaseTimer = setTimeout(() => {
+      this.phaseTimer = null;
+      if (this.estado !== "em_jogo") return;
+      callback();
+    }, tempoMs);
   }
 
   verificarFimDeJogo() {
@@ -1226,6 +1279,7 @@ class Game {
     // Adicionar outras condições de vitória aqui (Executioner, Jester)
 
     if (fimDeJogo) {
+      this.limparTimerFase();
       this.estado = "finalizado";
       this.notifyObservers("jogo_finalizado", {
         vencedores,

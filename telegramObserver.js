@@ -1,3 +1,5 @@
+const escaparMd = (texto) => texto.replace(/([_*`\[])/g, "\\$1");
+
 class TelegramBotObserver {
   constructor(bot, chatId) {
     this.bot = bot;
@@ -133,9 +135,20 @@ class TelegramBotObserver {
       case "dia_iniciou":
         let mensagemDia = `*Dia ${dados.dia}*\n\n`;
         if (dados.dia > 1 && dados.mortes.length > 0) {
-          mensagemDia += `A noite passada foi agitada. *${dados.mortes.join(
-            ", ",
-          )}* foi encontrado(a) morto(a).\n\n`;
+          mensagemDia += `A noite passada foi agitada:\n\n`;
+          dados.mortes.forEach((nomeMorto) => {
+            const infoMorto = jogo.jogadores.find(
+              (j) => j.jogador.nomeFicticio === nomeMorto,
+            );
+            mensagemDia += `💀 *${nomeMorto}* foi encontrado(a) morto(a).`;
+            if (infoMorto) {
+              mensagemDia += `\nPapel: *${infoMorto.papel.nome}*`;
+              if (infoMorto.lastWill) {
+                mensagemDia += `\n📜 *Testamento:*\n${escaparMd(infoMorto.lastWill)}`;
+              }
+            }
+            mensagemDia += `\n\n`;
+          });
         } else if (dados.dia > 1) {
           mensagemDia += "A noite foi calma e ninguém morreu.\n\n";
         }
@@ -215,6 +228,13 @@ class TelegramBotObserver {
         );
         break;
 
+      case "votacao_sem_votos":
+        this.bot.sendMessage(
+          this.chatId,
+          "Ninguém votou hoje. A noite vai cair sem julgamento.",
+        );
+        break;
+
       case "defesa_iniciou":
         this.bot.sendMessage(
           this.chatId,
@@ -283,10 +303,23 @@ class TelegramBotObserver {
       case "jogador_linchado":
         const morto = dados.jogadorMorto;
         let mensagemMorte = `As últimas palavras foram ditas. *${morto.jogador.nomeFicticio}* foi linchado(a).\n\nSeu papel era: *${morto.papel.nome}*.`;
-        // Aqui você também revelaria a "Last Will" (última vontade/testamento) se tivesse implementado.
+        if (morto.lastWill) {
+          mensagemMorte += `\n\n📜 *Testamento:*\n${escaparMd(morto.lastWill)}`;
+        }
         this.bot.sendMessage(this.chatId, mensagemMorte, {
           parse_mode: "Markdown",
         });
+        break;
+
+      case "last_will_salvo":
+        this.bot.sendMessage(
+          dados.jogadorId,
+          `📜 Testamento atualizado:\n${dados.lastWill}`,
+        );
+        break;
+
+      case "erro_last_will":
+        this.bot.sendMessage(dados.jogadorId, dados.motivo);
         break;
 
       case "votacao_encerrada":

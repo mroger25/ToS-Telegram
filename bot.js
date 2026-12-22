@@ -147,10 +147,34 @@ bot.onText(/\/reveal/, (msg) => {
   game.revealMayor(atorId);
 });
 
+bot.onText(/^\/will(?:\s+([\s\S]+))?/, (msg, match) => {
+  const atorId = msg.from.id;
+  if (msg.chat.type !== "private") return;
+
+  const groupId = playerGames.get(atorId);
+  if (!groupId || !games.has(groupId)) {
+    bot.sendMessage(atorId, "Você não está em um jogo ativo.");
+    return;
+  }
+
+  const texto = match[1];
+  if (!texto) {
+    bot.sendMessage(
+      atorId,
+      "Use `/will seu texto aqui` para salvar seu testamento. Ele será revelado se você morrer.",
+      { parse_mode: "Markdown" },
+    );
+    return;
+  }
+
+  const game = games.get(groupId);
+  game.registrarLastWill(atorId, texto);
+});
+
 // EVENTS
 
 bot.on("message", (msg) => {
-  if (msg.text && msg.text.startsWith("/")) return;
+  if (!msg.text || msg.text.startsWith("/")) return;
 
   const remetenteId = msg.from.id;
   // O chat da prisão só funciona em privado
@@ -180,9 +204,7 @@ bot.on("callback_query", (callbackQuery) => {
       });
     } else if (data.startsWith("julgar_")) {
       const veredito = data.substring(7);
-      if (veredito !== "abster") {
-        game.registrarVotoJulgamento(atorId, veredito);
-      }
+      game.registrarVotoJulgamento(atorId, veredito);
       bot.answerCallbackQuery(callbackQuery.id, {
         text: `Você votou: ${
           veredito.charAt(0).toUpperCase() + veredito.slice(1)
@@ -257,7 +279,7 @@ bot.on("callback_query", (callbackQuery) => {
         chat_id: msg.chat.id,
         message_id: msg.message_id,
         parse_mode: "Markdown",
-      }
+      },
     );
     bot.answerCallbackQuery(callbackQuery.id);
   }
