@@ -254,13 +254,22 @@ class Game {
 
   executarLinchamento() {
     const jogadorMorto = this.jogadorEmJulgamento;
+    const eleitoresCulpados = [];
+
+    if (
+      jogadorMorto.papel.nome === "Jailor" ||
+      (this.prisioneiro &&
+        this.prisioneiro.jogador.id === jogadorMorto.jogador.id)
+    ) {
+      this.prisioneiro = null;
+      this.jailorDecisao = null;
+    }
 
     // Lógica de vitória do Jester
     if (jogadorMorto.papel.nome === "Jester") {
       this.vencedoresIndividuais.push(
         `${jogadorMorto.jogador.nomeFicticio} (Jester)`,
       );
-      const eleitoresCulpados = [];
       for (const [votadorId, veredito] of this.votosJulgamento.entries()) {
         // Adiciona quem votou 'culpado' ou se absteve
         if (veredito !== "inocente") {
@@ -319,8 +328,6 @@ class Game {
     this.jogadoresVivos = this.jogadoresVivos.filter(
       (j) => j.jogador.id !== jogadorMorto.jogador.id,
     );
-
-    this.notifyObservers("jogador_linchado", { jogadorMorto: jogadorMorto });
 
     if (this.verificarFimDeJogo()) return;
 
@@ -455,6 +462,14 @@ class Game {
       Unstoppable: 3,
     };
 
+    const estaPreso = (id) =>
+      this.prisioneiro && this.prisioneiro.jogador.id === id;
+
+    const estaBloqueado = (jogadorInfo) =>
+      estaPreso(jogadorInfo.jogador.id) ||
+      (bloqueios.has(jogadorInfo.jogador.id) &&
+        !jogadorInfo.papel.immunities?.includes("Role block Immunity"));
+
     const resolverAtaque = (atacante, alvo, nivelAtaqueNome) => {
       const nivelAtaque = NIVEIS[nivelAtaqueNome] || 0;
 
@@ -535,7 +550,8 @@ class Game {
     }
 
     // Lógica de suicídio do Vigilante
-    this.vigilantesComCulpa.forEach((vigilanteId) => {
+    const vigilantesSuicidas = new Set(this.vigilantesComCulpa);
+    vigilantesSuicidas.forEach((vigilanteId) => {
       const vigilante = this.jogadores.find(
         (j) => j.jogador.id === vigilanteId,
       );
@@ -585,14 +601,24 @@ class Game {
       (a, b) => (a.ator.papel.priority || 99) - (b.ator.papel.priority || 99),
     );
 
+    this.veteransOnAlert.forEach((veteranId) => {
+      if (estaPreso(veteranId)) {
+        this.veteransOnAlert.delete(veteranId);
+        return;
+      }
+      bloqueios.delete(veteranId);
+      curas.set(veteranId, "alert");
+    });
+
     // Primeira passagem
     acoesOrdenadas.forEach(({ ator, alvo }) => {
-      this.veteransOnAlert.forEach((veteranId) => {
-        if (bloqueios.has(veteranId)) {
-          bloqueios.delete(veteranId);
-        }
-        curas.set(veteranId, "alert");
-      });
+      if (estaBloqueado(ator)) return;
+      if (
+        ator.papel.nome === "Vigilante" &&
+        vigilantesSuicidas.has(ator.jogador.id)
+      ) {
+        return;
+      }
 
       const mafiosoVivo = this.jogadoresVivos.find(
         (j) => j.papel.nome === "Mafioso",
@@ -655,7 +681,8 @@ class Game {
     });
 
     const acoesDoTavernKeeper = acoesOrdenadas.filter(
-      (a) => a.ator.papel.nome === "Tavern Keeper",
+      (a) =>
+        a.ator.papel.nome === "Tavern Keeper" && !estaPreso(a.ator.jogador.id),
     );
     acoesDoTavernKeeper.forEach(({ ator, alvo }) => {
       const isSKPreso =
@@ -698,12 +725,7 @@ class Game {
 
     // Segunda passagem
     acoesOrdenadas.forEach(({ ator, alvo }) => {
-      if (
-        bloqueios.has(ator.jogador.id) &&
-        !ator.papel.immunities?.includes("Role block Immunity")
-      ) {
-        return;
-      }
+      if (estaBloqueado(ator)) return;
       const isFramed = frames.has(alvo.jogador.id);
       switch (ator.papel.nome) {
         case "Sheriff":
@@ -741,7 +763,9 @@ class Game {
           });
           break;
         case "Lookout":
-          const visitantes = visitasNoturnas.get(alvo.jogador.id) || [];
+          const visitantes = (
+            visitasNoturnas.get(alvo.jogador.id) || []
+          ).filter((nome) => nome !== ator.jogador.nomeFicticio);
           let mensagemLookout;
           if (visitantes.length > 0) {
             mensagemLookout =
@@ -756,7 +780,18 @@ class Game {
           });
           break;
         case "Vigilante":
-          ator.bulletsRemaining--;
+          if (
+            ator.papel.nome === "Vigilante" &&
+            vigilantesSuicidas.has(ator.jogador.id)
+          ) {
+            return;
+          }
+
+          const alvoEstaPreso =
+            this.prisioneiro?.jogador.id === alvo.jogador.id;
+          if (!alvoEstaPreso) {
+            ator.bulletsRemaining--;
+          }
           const matou = resolverAtaque(ator, alvo, "Basic");
           if (matou && alvo.papel.alignment.startsWith("Town")) {
             this.vigilantesComCulpa.add(ator.jogador.id);
@@ -882,8 +917,13 @@ class Game {
     if (!jogador) return;
 
     // Se for o Jailor ou o Prisioneiro, usa o chat da prisão
+    const jailorVivo = this.jogadoresVivos.some(
+      (j) => j.papel.nome === "Jailor",
+    );
     if (
+      this.fase === "noite" &&
       this.prisioneiro &&
+      jailorVivo &&
       (remetenteId === this.prisioneiro.jogador.id ||
         (jogador.papel.nome === "Jailor" && jogador.status === "vivo"))
     ) {
@@ -975,6 +1015,7 @@ class Game {
   }
 
   registrarAcaoNoturna(atorId, alvoNomeFicticio) {
+    if (this.prisioneiro && this.prisioneiro.jogador.id === atorId) return;
     if (this.fase !== "noite") return;
     const ator = this.jogadoresVivos.find((j) => j.jogador.id === atorId);
     const alvo = this.jogadoresVivos.find(
@@ -990,6 +1031,7 @@ class Game {
   }
 
   registrarAlerta(veteranId) {
+    if (this.prisioneiro && this.prisioneiro.jogador.id === veteranId) return;
     if (this.fase !== "noite") return;
     const veteran = this.jogadoresVivos.find(
       (j) => j.jogador.id === veteranId && j.papel.nome === "Veteran",
@@ -1276,6 +1318,32 @@ class Game {
       fimDeJogo = true;
       vencedores = "Ninguém (Empate, objetivo impossível)";
     }
+
+    // Detector de impasse (Stalemate Detector)
+    if (vivos.length === 2 && neutralKillingVivos === 1 && mafiaVivos === 1) {
+      fimDeJogo = true;
+      vencedores = "O Serial Killer";
+    } else if (
+      vivos.length === 2 &&
+      townVivos === 1 &&
+      (mafiaVivos === 1 || neutralKillingVivos === 1)
+    ) {
+      const townRestante = vivos.find((j) =>
+        j.papel.alignment.startsWith("Town"),
+      );
+      const jailorSemExec =
+        townRestante.papel.nome === "Jailor" && this.jailorExecutions === 0;
+      const ehTavernKeeper = townRestante.papel.nome === "Tavern Keeper";
+
+      if (neutralKillingVivos === 1 && jailorSemExec) {
+        fimDeJogo = true;
+        vencedores = "O Serial Killer";
+      } else if (mafiaVivos === 1 && (jailorSemExec || ehTavernKeeper)) {
+        fimDeJogo = true;
+        vencedores = "A Máfia";
+      }
+    }
+
     // Adicionar outras condições de vitória aqui (Executioner, Jester)
 
     if (fimDeJogo) {

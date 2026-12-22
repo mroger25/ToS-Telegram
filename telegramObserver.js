@@ -340,6 +340,12 @@ class TelegramBotObserver {
 
         // Enviar mensagens privadas para papéis com ações
         dados.jogadoresVivos.forEach((jogadorInfo) => {
+          if (
+            jogo.prisioneiro &&
+            jogo.prisioneiro.jogador.id === jogadorInfo.jogador.id
+          ) {
+            return;
+          }
           // Lógica especial para o Veteran
           if (
             jogadorInfo.papel.nome === "Veteran" &&
@@ -365,11 +371,15 @@ class TelegramBotObserver {
 
           // Lógica especial para o Vigilante
           else if (jogadorInfo.papel.nome === "Vigilante") {
-            if (jogo.dia === 1) {
+            if (jogo.vigilantesComCulpa.has(jogadorInfo.jogador.id)) {
               this.bot.sendMessage(
                 jogadorInfo.jogador.id,
-                "Você recarrega sua arma, mas decide" +
-                  " esperar um dia antes de usá-la.",
+                "A culpa impede você de atirar em mais pessoas.",
+              );
+            } else if (jogo.dia === 1) {
+              this.bot.sendMessage(
+                jogadorInfo.jogador.id,
+                "Você recarrega sua arma, mas decide esperar um dia antes de usá-la.",
               );
             } else if (jogadorInfo.bulletsRemaining > 0) {
               const alvos = dados.jogadoresVivos
