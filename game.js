@@ -803,8 +803,8 @@ class Game {
           );
           if (
             ator.papel.nome === "Serial Killer" &&
-            tavernKeeperQueBloqueou &&
-            alvo.jogador.id === tavernKeeperQueBloqueou.ator.jogador.id
+            tavernKeeperQueBloqueou
+            // && alvo.jogador.id === tavernKeeperQueBloqueou.ator.jogador.id // esta condição permite o sk matar o alvo escolhido e o Tavern Keeper na mesma noite
           ) {
             return;
           }

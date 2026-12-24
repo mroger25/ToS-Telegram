@@ -495,7 +495,10 @@ function rodarEstresse(partidasPorFaixa = 50, min = 7, max = 15) {
         if (res.vencedores === "A Cidade (Town)") stats.Town++;
         else if (res.vencedores === "A Máfia") stats.Mafia++;
         else if (res.vencedores === "O Serial Killer") stats.SK++;
-        else stats.Empate++;
+        else {
+          stats.Empate++;
+          // console.log(`   [Empate ${n}p Dia ${res.dias}]: ${res.vencedores}`);
+        }
       }
     }
 
