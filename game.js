@@ -101,6 +101,7 @@ class Game {
     this.vigilantesComCulpa = new Set();
     this.jesterLinchadoInfo = null;
     this.vencedoresIndividuais = [];
+    this.proximaFaseCallback = null;
   }
 
   addPlayer(jogador) {
@@ -343,7 +344,7 @@ class Game {
         ? this.processarAcoesNoturnas()
         : { mortes: [], resultadosPrivados: [] };
 
-    if (this.verificarFimDeJogo()) return;
+    if (this.verificarFimDeJogo(eventosDaNoite.mortes)) return;
 
     this.notifyObservers("dia_iniciou", {
       dia: this.dia,
@@ -410,19 +411,34 @@ class Game {
   }
 
   iniciarSeance(mediumId) {
-    if (this.fase === "noite") return;
-    const medium = this.jogadores.find(
-      (j) =>
-        j.jogador.id === mediumId &&
-        j.papel.nome === "Medium" &&
-        j.status === "morto",
-    );
-    if (medium && !this.mediumQueUsaramSeance.has(mediumId)) {
-      this.notifyObservers("exibir_alvos_seance", {
-        mediumId,
-        alvos: this.jogadoresVivos,
+    if (this.fase === "noite") {
+      this.notifyObservers("erro_acao", {
+        jogadorId: mediumId,
+        motivo: "Você só pode escolher um alvo durante o dia.",
       });
+      return;
     }
+    const medium = this.jogadores.find(
+      (j) => j.jogador.id === mediumId && j.papel.nome === "Medium",
+    );
+    if (!medium || medium.status !== "morto") {
+      this.notifyObservers("erro_acao", {
+        jogadorId: mediumId,
+        motivo: "Apenas um Medium morto pode usar /seance.",
+      });
+      return;
+    }
+    if (this.mediumQueUsaramSeance.has(mediumId)) {
+      this.notifyObservers("erro_acao", {
+        jogadorId: mediumId,
+        motivo: "Você já usou sua sessão espiritual.",
+      });
+      return;
+    }
+    this.notifyObservers("exibir_alvos_seance", {
+      mediumId,
+      alvos: this.jogadoresVivos,
+    });
   }
 
   iniciarUltimasPalavras() {
@@ -677,6 +693,26 @@ class Game {
         case "Framer":
           frames.add(alvo.jogador.id);
           break;
+      }
+    });
+
+    // Avisa jogadores bloqueados pela Tavern Keeper (exceto presos, imunes e Veteran em alerta)
+    bloqueios.forEach((bloqueadoId) => {
+      if (estaPreso(bloqueadoId)) return;
+      if (this.veteransOnAlert.has(bloqueadoId)) return;
+
+      const alvoBloqueado = this.jogadores.find(
+        (j) => j.jogador.id === bloqueadoId,
+      );
+      if (
+        alvoBloqueado &&
+        !alvoBloqueado.papel.immunities?.includes("Role block Immunity")
+      ) {
+        resultadosPrivados.push({
+          jogadorId: bloqueadoId,
+          mensagem:
+            "Você foi bloqueado(a) na noite passada e não pôde usar sua habilidade!",
+        });
       }
     });
 
@@ -1047,16 +1083,50 @@ class Game {
   }
 
   registrarExecucao(jailorId) {
-    if (this.fase !== "noite" || !this.prisioneiro) return;
+    if (this.fase !== "noite") {
+      this.notifyObservers("erro_acao", {
+        jogadorId: jailorId,
+        motivo: "Você só pode executar o prisioneiro durante a noite.",
+      });
+      return false;
+    }
+    if (this.dia < 2) {
+      this.notifyObservers("erro_acao", {
+        jogadorId: jailorId,
+        motivo:
+          "Você não pode executar ninguém na Noite 1. As execuções liberam a partir da Noite 2.",
+      });
+      return false;
+    }
+    if (!this.prisioneiro) {
+      this.notifyObservers("erro_acao", {
+        jogadorId: jailorId,
+        motivo: "Você não prendeu ninguém para esta noite.",
+      });
+      return false;
+    }
 
     const jailor = this.jogadores.find(
       (j) => j.jogador.id === jailorId && j.papel.nome === "Jailor",
     );
-    // Verifica se o Jailor está vivo e se tem execuções restantes
-    if (jailor && jailor.status === "vivo" && this.jailorExecutions > 0) {
-      this.jailorDecisao = "executar";
-      this.notifyObservers("execucao_registrada", { jailorId: jailorId });
+    if (!jailor || jailor.status !== "vivo") {
+      this.notifyObservers("erro_acao", {
+        jogadorId: jailorId,
+        motivo: "Apenas o Jailor vivo pode executar.",
+      });
+      return false;
     }
+    if (this.jailorExecutions <= 0) {
+      this.notifyObservers("erro_acao", {
+        jogadorId: jailorId,
+        motivo: "Você não tem mais execuções restantes.",
+      });
+      return false;
+    }
+
+    this.jailorDecisao = "executar";
+    this.notifyObservers("execucao_registrada", { jailorId });
+    return true;
   }
 
   registrarHaunt(jesterId, alvoNomeFicticio) {
@@ -1153,14 +1223,33 @@ class Game {
   }
 
   revealMayor(playerId) {
-    if (this.fase !== "discussao" && this.fase !== "votacao") return;
+    if (this.fase !== "discussao" && this.fase !== "votacao") {
+      this.notifyObservers("erro_acao", {
+        jogadorId: playerId,
+        motivo: "Você só pode se revelar durante o dia (discussão ou votação).",
+      });
+      return false;
+    }
     const mayor = this.jogadoresVivos.find(
       (j) => j.jogador.id === playerId && j.papel.nome === "Mayor",
     );
-    if (mayor && !mayor.isMayorRevealed) {
-      mayor.isMayorRevealed = true;
-      this.notifyObservers("mayor_revealed", { mayor });
+    if (!mayor) {
+      this.notifyObservers("erro_acao", {
+        jogadorId: playerId,
+        motivo: "Apenas o Mayor vivo pode usar /reveal.",
+      });
+      return false;
     }
+    if (mayor.isMayorRevealed) {
+      this.notifyObservers("erro_acao", {
+        jogadorId: playerId,
+        motivo: "Você já se revelou como Mayor.",
+      });
+      return false;
+    }
+    mayor.isMayorRevealed = true;
+    this.notifyObservers("mayor_revealed", { mayor });
+    return true;
   }
 
   registrarLastWill(jogadorId, texto) {
@@ -1259,18 +1348,37 @@ class Game {
       clearTimeout(this.phaseTimer);
       this.phaseTimer = null;
     }
+    this.proximaFaseCallback = null;
   }
 
   agendarProximaFase(callback, tempoMs) {
     this.limparTimerFase();
+    this.proximaFaseCallback = callback;
     this.phaseTimer = setTimeout(() => {
       this.phaseTimer = null;
+      this.proximaFaseCallback = null;
       if (this.estado !== "em_jogo") return;
       callback();
     }, tempoMs);
   }
 
-  verificarFimDeJogo() {
+  pularFase() {
+    if (this.estado === "lobby" && this.lobbyTimer) {
+      clearTimeout(this.lobbyTimer);
+      this.lobbyTimer = null;
+      this.startGame();
+      return true;
+    }
+    if (this.estado === "em_jogo" && this.proximaFaseCallback) {
+      const cb = this.proximaFaseCallback;
+      this.limparTimerFase();
+      cb();
+      return true;
+    }
+    return false;
+  }
+
+  verificarFimDeJogo(mortesFinais = []) {
     // Impede o fim por impasse se o Jester acabou de ser linchado
     if (this.jesterLinchadoInfo) {
       return false;
@@ -1352,6 +1460,7 @@ class Game {
       this.notifyObservers("jogo_finalizado", {
         vencedores,
         vencedoresIndividuais: this.vencedoresIndividuais,
+        mortesFinais,
       });
     }
     return fimDeJogo;

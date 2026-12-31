@@ -1,5 +1,37 @@
 const escaparMd = (texto) => texto.replace(/([_*`\[])/g, "\\$1");
 
+const RESUMO_PAPEIS = {
+  Jailor:
+    "Durante a discussão, escolha alguém para prender (enviaremos os botões ou use /jail). À noite, converse em privado e, a partir da Noite 2, decida se executa (botão ou /execute). Você tem 3 execuções.",
+  Sheriff: "À noite, interrogue alguém para saber se é suspeito (Máfia/SK).",
+  Lookout: "À noite, vigie uma casa e veja quem visitou seu alvo.",
+  Investigator:
+    "À noite, investigue alguém para ver um grupo de 3–4 papéis possíveis.",
+  Doctor:
+    "À noite, cure um jogador (1 autocura por partida; não cura Mayor revelado).",
+  "Tavern Keeper":
+    "À noite, bloqueie a ação de um jogador (cuidado com o Serial Killer!).",
+  Medium:
+    "À noite, leia e responda aos mortos no privado. Se morrer, você ganha 1 sessão espiritual (botões ou /seance).",
+  Vigilante:
+    "A partir da Noite 2, atire em alguém (3 balas). Se matar Town, sucumbe à culpa.",
+  Veteran:
+    "À noite, escolha se fica em alerta (3 vezes) para atirar em todos que te visitarem.",
+  Mayor:
+    "Durante o dia, use o botão ou /reveal para revelar seu papel e fazer seu voto valer 3.",
+  Godfather:
+    "Lidera a Máfia. Parece inocente ao Sheriff e tem defesa básica. Sua ordem prevalece sobre o Mafioso.",
+  Mafioso:
+    "Executa os ataques da Máfia à noite e conversa com os aliados aqui no privado.",
+  Framer: "À noite, incrimina um alvo para enganar Sheriff e Investigator.",
+  "Serial Killer":
+    "Mate todos. Tem defesa básica e ataca quem tentar te bloquear.",
+  Executioner:
+    "Faça a cidade linchar seu alvo durante o dia. Tem defesa básica.",
+  Jester:
+    "Engane a cidade para ser linchado e leve um eleitor junto na noite seguinte.",
+};
+
 class TelegramBotObserver {
   constructor(bot, chatId) {
     this.bot = bot;
@@ -8,6 +40,43 @@ class TelegramBotObserver {
     this.lobbyMessageIds = [];
     this.votacaoMessageId = null;
     this.julgamentoMessageId = null;
+    this.filasEnvio = new Map();
+    const enfileirar = (destinatarioId, tarefa) => {
+      const chave = String(destinatarioId);
+      const anterior = this.filasEnvio.get(chave) || Promise.resolve();
+      const proxima = anterior.then(tarefa).catch(() => null);
+      this.filasEnvio.set(chave, proxima);
+      proxima.then(() => {
+        if (this.filasEnvio.get(chave) === proxima) {
+          this.filasEnvio.delete(chave);
+        }
+      });
+      return proxima;
+    };
+
+    this.bot = {
+      sendMessage: (destinatarioId, texto, opcoes = {}) => {
+        if (String(destinatarioId).startsWith("fake_")) {
+          console.log(`[BOT FAKE ${destinatarioId}] ${texto}`);
+          return Promise.resolve({ message_id: null });
+        }
+        return enfileirar(destinatarioId, () =>
+          bot.sendMessage(destinatarioId, texto, opcoes).catch((err) => {
+            console.error(
+              `[ERRO sendMessage -> ${destinatarioId}]`,
+              err.message,
+            );
+            return null;
+          }),
+        );
+      },
+      editMessageText: (...args) =>
+        bot.editMessageText(...args).catch((err) => {
+          console.error("[ERRO editMessageText]", err.message);
+          return null;
+        }),
+      deleteMessage: (...args) => bot.deleteMessage(...args).catch(() => null),
+    };
   }
 
   update(evento, dados, jogo) {
@@ -31,7 +100,7 @@ class TelegramBotObserver {
             },
           )
           .then((msg) => {
-            this.lobbyMessageIds.push(msg.message_id);
+            if (msg?.message_id) this.lobbyMessageIds.push(msg.message_id);
           });
 
         this.bot.sendMessage(this.chatId, `Jogadores: 0\n`).then((msg) => {
@@ -48,10 +117,12 @@ class TelegramBotObserver {
           const textoLista =
             `Jogadores: ${jogo.jogadores.length}\n` +
             jogo.jogadores.map((j) => j.nome).join(`\n`);
-          this.bot.editMessageText(textoLista, {
-            chat_id: this.chatId,
-            message_id: this.messageIdListaJogadores,
-          });
+          this.bot
+            .editMessageText(textoLista, {
+              chat_id: this.chatId,
+              message_id: this.messageIdListaJogadores,
+            })
+            .catch(() => {});
         }
         break;
 
@@ -120,6 +191,10 @@ class TelegramBotObserver {
               .join("\n");
             mensagem += `Membros da Máfia:\n${aliados}\n\n`;
           }
+          if (RESUMO_PAPEIS[papel.nome]) {
+            mensagem += `Como jogar: ${RESUMO_PAPEIS[papel.nome]}\n\n`;
+          }
+          mensagem += `Dicas: use /will \`texto\` para salvar seu testamento e /comandos para ver a lista de ações.\n\n`;
           mensagem += `Aguarde o início do primeiro dia.`;
 
           this.bot.sendMessage(jogador.id, mensagem, {
@@ -133,6 +208,7 @@ class TelegramBotObserver {
         break;
 
       case "dia_iniciou":
+        const tempoDiscussao = dados.dia === 1 ? "30 segundos" : "2 minutos";
         let mensagemDia = `*Dia ${dados.dia}*\n\n`;
         if (dados.dia > 1 && dados.mortes.length > 0) {
           mensagemDia += `A noite passada foi agitada:\n\n`;
@@ -157,7 +233,7 @@ class TelegramBotObserver {
           dados.jogadoresVivos
             .map((j) => `- ${j.jogador.nomeFicticio}`)
             .join(`\n`);
-        mensagemDia += "\n\nVocês têm 2 minutos para discutir.";
+        mensagemDia += `\n\nVocês têm ${tempoDiscussao} para discutir.`;
         this.bot.sendMessage(this.chatId, mensagemDia, {
           parse_mode: "Markdown",
         });
@@ -171,14 +247,69 @@ class TelegramBotObserver {
         }
 
         jogo.jogadores.forEach((p) => {
+          // Jailor recebe os alvos automaticamente na discussão
+          if (p.status === "vivo" && p.papel.nome === "Jailor") {
+            const alvosPrisao = dados.jogadoresVivos
+              .filter((j) => j.jogador.id !== p.jogador.id)
+              .map((alvo) => [
+                {
+                  text: alvo.jogador.nomeFicticio,
+                  callback_data: `jail_${alvo.jogador.nomeFicticio}`,
+                },
+              ]);
+            if (alvosPrisao.length > 0) {
+              this.bot.sendMessage(
+                p.jogador.id,
+                `🔒 *Dia ${dados.dia} (Jailor)* — quem você quer prender esta noite? (Você também pode usar /jail durante a discussão.)`,
+                {
+                  parse_mode: "Markdown",
+                  reply_markup: { inline_keyboard: alvosPrisao },
+                },
+              );
+            }
+          }
+
+          // Mayor não revelado recebe botão para revelar
+          if (
+            p.status === "vivo" &&
+            p.papel.nome === "Mayor" &&
+            !p.isMayorRevealed
+          ) {
+            this.bot.sendMessage(
+              p.jogador.id,
+              "📣 Deseja se revelar como *Mayor* agora? (Ou use /reveal mais tarde.)",
+              {
+                parse_mode: "Markdown",
+                reply_markup: {
+                  inline_keyboard: [
+                    [
+                      {
+                        text: "Revelar-se como Mayor",
+                        callback_data: "revelar_mayor",
+                      },
+                    ],
+                  ],
+                },
+              },
+            );
+          }
+
+          // Medium morto recebe os botões de séance automaticamente
           if (
             p.status === "morto" &&
             p.papel.nome === "Medium" &&
             !jogo.mediumQueUsaramSeance.has(p.jogador.id)
           ) {
+            const alvosSeance = dados.jogadoresVivos.map((alvo) => [
+              {
+                text: alvo.jogador.nomeFicticio,
+                callback_data: `seance_${alvo.jogador.nomeFicticio}`,
+              },
+            ]);
             this.bot.sendMessage(
               p.jogador.id,
-              "Você está morto, mas tem uma última chance de falar com os vivos. Use /seance [nome] durante o dia para escolher um alvo para contatar esta noite.",
+              "👻 Você está morto, mas tem 1 sessão espiritual. Escolha com quem falar esta noite (ou use /seance durante o dia):",
+              { reply_markup: { inline_keyboard: alvosSeance } },
             );
           }
         });
@@ -209,7 +340,7 @@ class TelegramBotObserver {
             },
           )
           .then((msg) => {
-            this.votacaoMessageId = msg.message_id;
+            if (msg?.message_id) this.votacaoMessageId = msg.message_id;
           });
         break;
 
@@ -266,7 +397,7 @@ class TelegramBotObserver {
             },
           )
           .then((msg) => {
-            this.julgamentoMessageId = msg.message_id;
+            if (msg?.message_id) this.julgamentoMessageId = msg.message_id;
           });
         break;
 
@@ -344,6 +475,45 @@ class TelegramBotObserver {
             jogo.prisioneiro &&
             jogo.prisioneiro.jogador.id === jogadorInfo.jogador.id
           ) {
+            this.bot.sendMessage(
+              jogadorInfo.jogador.id,
+              `🔒 Você foi preso(a) pelo Jailor!\n` +
+                `Vocês podem conversar anonimamente aqui no privado.\n` +
+                `Você não poderá usar sua habilidade esta noite.`,
+            );
+            return;
+          }
+
+          if (jogadorInfo.papel.nome === "Jailor" && jogo.prisioneiro) {
+            const podeExecutar = jogo.dia >= 2 && jogo.jailorExecutions > 0;
+            const opcoes = podeExecutar
+              ? {
+                  parse_mode: "Markdown",
+                  reply_markup: {
+                    inline_keyboard: [
+                      [
+                        {
+                          text: `⚔️ Executar ${jogo.prisioneiro.jogador.nomeFicticio}`,
+                          callback_data: "executar_prisioneiro",
+                        },
+                      ],
+                    ],
+                  },
+                }
+              : { parse_mode: "Markdown" };
+
+            const notaExec =
+              jogo.dia < 2
+                ? "\n*(Execuções ficam disponíveis a partir da Noite 2.)*"
+                : "";
+
+            this.bot.sendMessage(
+              jogadorInfo.jogador.id,
+              `🔒 Você está interrogando *${jogo.prisioneiro.jogador.nomeFicticio}*.\n` +
+                `Execuções restantes: *${jogo.jailorExecutions}*.${notaExec}\n` +
+                `Envie mensagens aqui no privado para conversar anonimamente.`,
+              opcoes,
+            );
             return;
           }
           // Lógica especial para o Veteran
@@ -462,14 +632,29 @@ class TelegramBotObserver {
         );
         break;
 
+      case "erro_acao":
+        this.bot.sendMessage(dados.jogadorId, dados.motivo);
+        break;
+
       case "jogo_finalizado":
-        let msgFim = `O jogo acabou!\n*Vencedores: ${dados.vencedores}*`;
+        let msgFim = "";
+        if (dados.mortesFinais && dados.mortesFinais.length > 0) {
+          msgFim += `💀 *Na última noite morreram:* ${dados.mortesFinais.join(", ")}\n\n`;
+        }
+        msgFim += `O jogo acabou!\n*Vencedores: ${dados.vencedores}*`;
         if (
           dados.vencedoresIndividuais &&
           dados.vencedoresIndividuais.length > 0
         ) {
           msgFim += `\n*Vencedores individuais:* ${dados.vencedoresIndividuais.join(", ")}`;
         }
+        msgFim += `\n\n*Papéis da partida:*\n`;
+        msgFim += jogo.jogadores
+          .map((j) => {
+            const icone = j.status === "vivo" ? "🙂" : "💀";
+            return `${icone} *${j.jogador.nomeFicticio}* (${escaparMd(j.jogador.nome)}) — ${j.papel.nome}`;
+          })
+          .join("\n");
         this.bot.sendMessage(this.chatId, msgFim, { parse_mode: "Markdown" });
         break;
 
@@ -535,28 +720,22 @@ class TelegramBotObserver {
         break;
 
       case "prisao_sucesso":
-        // Mensagem para o grupo
-        // this.bot.sendMessage(
-        //   this.chatId,
-        //   "O Jailor decidiu prender alguém esta noite."
-        // );
+        let avisoExec;
+        if (jogo.dia < 2) {
+          avisoExec =
+            "Na Noite 1 você só pode interrogar (execuções liberam a partir da Noite 2).";
+        } else if (jogo.jailorExecutions > 0) {
+          avisoExec = `À noite, use o botão ou /execute se decidir matá-lo(a) (${jogo.jailorExecutions} restante(s)).`;
+        } else {
+          avisoExec = "Você não tem mais execuções restantes.";
+        }
 
         // Mensagem para o Jailor
         this.bot.sendMessage(
           dados.jailor.jogador.id,
           `Você prendeu *${dados.prisioneiro.jogador.nomeFicticio}*.\n` +
             `Vocês podem conversar anonimamente durante a noite.\n` +
-            `Use /execute se decidir matá-lo(a).\n` +
-            "Esta ação não pode ser desfeita.",
-          { parse_mode: "Markdown" },
-        );
-
-        // Mensagem para o Prisioneiro
-        this.bot.sendMessage(
-          dados.prisioneiro.jogador.id,
-          `Você foi preso(a) pelo Jailor!\n` +
-            `Vocês podem conversar anonimamente.\n` +
-            `Você não poderá usar sua habilidade esta noite.`,
+            `${avisoExec}`,
           { parse_mode: "Markdown" },
         );
         break;

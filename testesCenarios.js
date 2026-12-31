@@ -622,6 +622,61 @@ const cenarios = [
       assert.ok(eventos.some((e) => e.evento === "erro_last_will"));
     },
   },
+  {
+    nome: "17. Jailor não executa na Noite 1 e roleblock envia aviso ao alvo",
+    run() {
+      const {
+        game,
+        eventos,
+        p: [jailor, maf, tk, lookout],
+      } = criarCenario(["Jailor", "Mafioso", "Tavern Keeper", "Lookout"], {
+        dia: 1,
+        fase: "discussao",
+      });
+      game.registrarPrisao(jailor.jogador.id, maf.jogador.nomeFicticio);
+      game.iniciarNoite();
+      const executouN1 = game.registrarExecucao(jailor.jogador.id);
+      assert.strictEqual(
+        executouN1,
+        false,
+        "Jailor não pode executar na Noite 1",
+      );
+      assert.ok(eventos.some((e) => e.evento === "erro_acao"));
+
+      game.registrarAcaoNoturna(tk.jogador.id, lookout.jogador.nomeFicticio);
+      game.registrarAcaoNoturna(lookout.jogador.id, maf.jogador.nomeFicticio);
+      const res = game.processarAcoesNoturnas();
+      assert.ok(
+        !res.mortes.includes(maf.jogador.nomeFicticio),
+        "Mafioso preso deve sobreviver na N1",
+      );
+      assert.strictEqual(
+        game.jailorExecutions,
+        3,
+        "Não deve consumir execução na N1",
+      );
+      assert.ok(
+        res.resultadosPrivados.some(
+          (r) =>
+            r.jogadorId === lookout.jogador.id &&
+            r.mensagem.includes("bloqueado"),
+        ),
+        "Lookout bloqueado deve ser avisado",
+      );
+
+      // Na Noite 2 já pode executar
+      game.dia = 2;
+      game.fase = "discussao";
+      game.registrarPrisao(jailor.jogador.id, maf.jogador.nomeFicticio);
+      game.iniciarNoite();
+      const executouN2 = game.registrarExecucao(jailor.jogador.id);
+      assert.strictEqual(
+        executouN2,
+        true,
+        "Jailor deve poder executar a partir da Noite 2",
+      );
+    },
+  },
 ];
 
 let passou = 0;
