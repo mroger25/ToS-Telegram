@@ -949,6 +949,7 @@ class Game {
   }
 
   processarMensagemPrivada(remetenteId, texto) {
+    if (this.estado !== "em_jogo") return;
     const jogador = this.jogadores.find((j) => j.jogador.id === remetenteId);
     if (!jogador) return;
 
@@ -993,6 +994,42 @@ class Game {
       jogador.status === "vivo"
     ) {
       this.encaminharMensagemChatMortos(remetenteId, texto, jogador);
+      return;
+    }
+
+    // Chat público diurno (jogadores vivos falando anonimamente pelo PV)
+    if (jogador.status === "vivo" && this.fase !== "noite") {
+      const fasesLivres = ["discussao", "votacao", "julgamento"];
+      const fasesRestritas = ["defesa", "ultimas_palavras"];
+      const ehAcusado = this.jogadorEmJulgamento?.jogador.id === remetenteId;
+
+      if (
+        fasesLivres.includes(this.fase) ||
+        (fasesRestritas.includes(this.fase) && ehAcusado)
+      ) {
+        const textoLimpo = texto.trim().slice(0, 300);
+        if (!textoLimpo) return;
+
+        this.notifyObservers("mensagem_chat_dia", {
+          nomeRemetente: jogador.jogador.nomeFicticio,
+          texto: textoLimpo,
+          destaque: fasesRestritas.includes(this.fase),
+        });
+      } else {
+        this.notifyObservers("erro_acao", {
+          jogadorId: remetenteId,
+          motivo: "Silêncio! Apenas o(a) acusado(a) pode falar agora.",
+        });
+      }
+      return;
+    }
+
+    // Aviso se um jogador vivo sem canal noturno digitar durante a noite
+    if (jogador.status === "vivo" && this.fase === "noite") {
+      this.notifyObservers("erro_acao", {
+        jogadorId: remetenteId,
+        motivo: "É noite — suas mensagens não são enviadas para a cidade.",
+      });
       return;
     }
 

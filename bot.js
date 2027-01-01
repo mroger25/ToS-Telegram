@@ -42,6 +42,7 @@ const TelegramBotObserver = require("./telegramObserver.js");
 const games = new Map();
 const links = new Map();
 const playerGames = new Map(); // Armazena groupId por playerId
+const avisadosChatGrupos = new Set(); // Limpa
 
 class GameManagerObserver {
   update(evento, dados, jogo) {
@@ -60,6 +61,7 @@ class GameManagerObserver {
         if (playerGames.has(playerId)) {
           playerGames.delete(playerId);
         }
+        avisadosChatGrupos.delete(`${jogo.id}_${playerId}`);
       });
 
       console.log(`Jogo ${jogo.id} finalizado e removido da memória.`);
@@ -208,10 +210,36 @@ bot.onText(/^\/will(?:@\w+)?(?:\s+([\s\S]+))?/i, (msg, match) => {
 // EVENTS
 
 bot.on("message", (msg) => {
-  if (!msg.text || msg.text.startsWith("/")) return;
+  if (msg.text && msg.text.startsWith("/")) return;
 
   const remetenteId = msg.from.id;
-  // O chat da prisão só funciona em privado
+
+  // Apaga mensagens de jogadores enviadas direto no grupo durante a partida
+  if (msg.chat.type === "group" || msg.chat.type === "supergroup") {
+    const game = games.get(msg.chat.id);
+    if (game && game.estado === "em_jogo") {
+      const estaNoJogo = game.jogadores.some(
+        (j) => (j.jogador ? j.jogador.id : j.id) === remetenteId,
+      );
+      if (estaNoJogo) {
+        bot.deleteMessage(msg.chat.id, msg.message_id).catch(() => {});
+        const chave = `${msg.chat.id}_${remetenteId}`;
+        if (!avisadosChatGrupos.has(chave)) {
+          avisadosChatGrupos.add(chave);
+          bot
+            .sendMessage(
+              remetenteId,
+              "O O modo anônimo está ativo! Envie suas mensagens aqui no privado para eu repassar ao grupo com seu nome fictício.",
+            )
+            .catch(() => {});
+        }
+      }
+    }
+    return;
+  }
+
+  // Encaminha mensagens de texto enviadas no privado
+  if (!msg.text) return;
   if (msg.chat.type === "private" && playerGames.has(remetenteId)) {
     const groupId = playerGames.get(remetenteId);
     const game = games.get(groupId);

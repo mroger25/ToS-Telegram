@@ -677,6 +677,53 @@ const cenarios = [
       );
     },
   },
+  {
+    nome: "18. Chat diurno anônimo respeita fases, defesa e mortos",
+    run() {
+      const {
+        game,
+        eventos,
+        p: [vivo1, vivo2, morto],
+      } = criarCenario(["Sheriff", "Doctor", "Lookout"], { fase: "discussao" });
+      morto.status = "morto";
+      game.jogadoresVivos = [vivo1, vivo2];
+
+      // Discussão: vivo fala no grupo; morto fica no chat dos mortos
+      game.processarMensagemPrivada(vivo1.jogador.id, "Sou Sheriff");
+      game.processarMensagemPrivada(morto.jogador.id, "Fui morto!");
+      assert.ok(
+        eventos.some(
+          (e) =>
+            e.evento === "mensagem_chat_dia" &&
+            e.dados.nomeRemetente === vivo1.jogador.nomeFicticio,
+        ),
+      );
+      assert.ok(
+        !eventos.some(
+          (e) =>
+            e.evento === "mensagem_chat_dia" &&
+            e.dados.nomeRemetente === morto.jogador.nomeFicticio,
+        ),
+      );
+
+      // Defesa: apenas o acusado pode falar
+      game.fase = "defesa";
+      game.jogadorEmJulgamento = vivo1;
+      eventos.length = 0;
+      game.processarMensagemPrivada(vivo2.jogador.id, "tentando interromper");
+      game.processarMensagemPrivada(vivo1.jogador.id, "Sou inocente!");
+      assert.strictEqual(
+        eventos.filter((e) => e.evento === "mensagem_chat_dia").length,
+        1,
+      );
+      assert.ok(
+        eventos.some(
+          (e) =>
+            e.evento === "erro_acao" && e.dados.jogadorId === vivo2.jogador.id,
+        ),
+      );
+    },
+  },
 ];
 
 let passou = 0;

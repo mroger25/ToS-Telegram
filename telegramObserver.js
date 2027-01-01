@@ -61,13 +61,7 @@ class TelegramBotObserver {
           return Promise.resolve({ message_id: null });
         }
         return enfileirar(destinatarioId, () =>
-          bot.sendMessage(destinatarioId, texto, opcoes).catch((err) => {
-            console.error(
-              `[ERRO sendMessage -> ${destinatarioId}]`,
-              err.message,
-            );
-            return null;
-          }),
+          enviarComRetry(destinatarioId, texto, opcoes),
         );
       },
       editMessageText: (...args) =>
@@ -76,6 +70,31 @@ class TelegramBotObserver {
           return null;
         }),
       deleteMessage: (...args) => bot.deleteMessage(...args).catch(() => null),
+    };
+
+    this.bufferChatDia = [];
+    this.timerBufferChatDia = null;
+    this.INTERVALO_BUFFER_MS = 4000;
+
+    const enviarComRetry = async (destinatarioId, texto, opcoes = {}) => {
+      try {
+        return await bot.sendMessage(destinatarioId, texto, opcoes);
+      } catch (err) {
+        const retryAfter = err?.response?.body?.parameters?.retry_after;
+        if (err?.response?.body?.error_code === 429 && retryAfter) {
+          console.warn(`[429] Aguardando ${retryAfter}s para reenviar...`);
+          await new Promise((r) => setTimeout(r, (retryAfter + 1) * 1000));
+          return bot.sendMessage(destinatarioId, texto, opcoes).catch((e) => {
+            console.error(
+              `[ERRO retry sendMessage -> ${destinatarioId}]`,
+              e.message,
+            );
+            return null;
+          });
+        }
+        console.error(`[ERRO sendMessage -> ${destinatarioId}]`, err.message);
+        return null;
+      }
     };
   }
 
@@ -194,6 +213,7 @@ class TelegramBotObserver {
           if (RESUMO_PAPEIS[papel.nome]) {
             mensagem += `Como jogar: ${RESUMO_PAPEIS[papel.nome]}\n\n`;
           }
+          mensagem += `Durante o dia, envie suas mensagens aqui no privado para falar anonimamente no grupo.\n\n`;
           mensagem += `Dicas: use /will \`texto\` para salvar seu testamento e /comandos para ver a lista de ações.\n\n`;
           mensagem += `Aguarde o início do primeiro dia.`;
 
@@ -316,6 +336,7 @@ class TelegramBotObserver {
         break;
 
       case "votacao_iniciou":
+        this.descarregarBufferChatDia();
         if (this.votacaoMessageId) {
           this.bot
             .deleteMessage(this.chatId, this.votacaoMessageId)
@@ -367,14 +388,20 @@ class TelegramBotObserver {
         break;
 
       case "defesa_iniciou":
+        this.descarregarBufferChatDia();
         this.bot.sendMessage(
           this.chatId,
-          `O povo de Salem decidiu! *${dados.acusado.jogador.nomeFicticio}* foi levado(a) à forca. Você tem 30 segundos para se defender.`,
+          `O povo de Salem decidiu! *${dados.acusado.jogador.nomeFicticio}* foi levado(a) à forca. 30 segundos para a defesa.`,
           { parse_mode: "Markdown" },
+        );
+        this.bot.sendMessage(
+          dados.acusado.jogador.id,
+          `Todos estão esperando você se defender! Fale por aqui, se quiser.`,
         );
         break;
 
       case "julgamento_iniciou":
+        this.descarregarBufferChatDia();
         if (this.julgamentoMessageId) {
           this.bot
             .deleteMessage(this.chatId, this.julgamentoMessageId)
@@ -424,14 +451,20 @@ class TelegramBotObserver {
         break;
 
       case "ultimas_palavras_iniciou":
+        this.descarregarBufferChatDia();
         this.bot.sendMessage(
           this.chatId,
-          `O povo decidiu! *${dados.acusado.jogador.nomeFicticio}* foi considerado(a) culpado(a)! Você tem 15 segundos para suas últimas palavras.`,
+          `O povo decidiu! *${dados.acusado.jogador.nomeFicticio}* foi considerado(a) culpado(a)! 15 segundos para as últimas palavras.`,
           { parse_mode: "Markdown" },
+        );
+        this.bot.sendMessage(
+          dados.acusado.jogador.id,
+          `Todos estão esperando suas últimas palavras. Fale por aqui, se quiser.`,
         );
         break;
 
       case "jogador_linchado":
+        this.descarregarBufferChatDia();
         const morto = dados.jogadorMorto;
         let mensagemMorte = `As últimas palavras foram ditas. *${morto.jogador.nomeFicticio}* foi linchado(a).\n\nSeu papel era: *${morto.papel.nome}*.`;
         if (morto.lastWill) {
@@ -459,6 +492,7 @@ class TelegramBotObserver {
         break;
 
       case "noite_iniciou":
+        this.descarregarBufferChatDia();
         // Mensagem para o grupo
         this.bot.sendMessage(
           this.chatId,
@@ -637,6 +671,7 @@ class TelegramBotObserver {
         break;
 
       case "jogo_finalizado":
+        this.descarregarBufferChatDia();
         let msgFim = "";
         if (dados.mortesFinais && dados.mortesFinais.length > 0) {
           msgFim += `💀 *Na última noite morreram:* ${dados.mortesFinais.join(", ")}\n\n`;
@@ -859,6 +894,69 @@ class TelegramBotObserver {
           );
         }
         break;
+
+      case "mensagem_chat_dia":
+        this.bufferChatDia.push(dados);
+        if (!this.timerBufferChatDia) {
+          this.timerBufferChatDia = setTimeout(
+            () => this.descarregarBufferChatDia(),
+            this.INTERVALO_BUFFER_MS,
+          );
+        }
+        break;
+    }
+  }
+
+  descarregarBufferChatDia() {
+    if (this.timerBufferChatDia) {
+      clearTimeout(this.timerBufferChatDia);
+      this.timerBufferChatDia = null;
+    }
+    if (this.bufferChatDia.length === 0) return;
+
+    const itens = this.bufferChatDia;
+    this.bufferChatDia = [];
+
+    const blocos = [];
+    for (const item of itens) {
+      const ultimo = blocos[blocos.length - 1];
+      if (
+        ultimo &&
+        ultimo.nomeRemetente === item.nomeRemetente &&
+        ultimo.destaque === item.destaque
+      ) {
+        ultimo.linhas.push(escaparMd(item.texto));
+      } else {
+        blocos.push({
+          nomeRemetente: item.nomeRemetente,
+          destaque: item.destaque,
+          linhas: [escaparMd(item.texto)],
+        });
+      }
+    }
+
+    const textosBlocos = blocos.map((b) => {
+      const icone = b.destaque ? "🎙️" : "🗣️";
+      const cabecalho = `${icone} *${b.nomeRemetente}:*`;
+      return b.linhas.length === 1
+        ? `${cabecalho} ${b.linhas[0]}`
+        : `${cabecalho}\n${b.linhas.join("\n")}`;
+    });
+
+    let pacote = "";
+    for (const bloco of textosBlocos) {
+      const proximo = pacote ? `${pacote}\n\n${bloco}` : bloco;
+      if (proximo.length > 3500) {
+        if (pacote) {
+          this.bot.sendMessage(this.chatId, pacote, { parse_mode: "Markdown" });
+        }
+        pacote = bloco;
+      } else {
+        pacote = proximo;
+      }
+    }
+    if (pacote) {
+      this.bot.sendMessage(this.chatId, pacote, { parse_mode: "Markdown" });
     }
   }
 }
